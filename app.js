@@ -1,221 +1,187 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 const SUPABASE_URL = 'https://oaypbtsibijtakcmevqv.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_6LYfD1GhWHN44w0OVgKN-g_Em0yY3Gc';
-const configured = SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('VOTRE_') && !SUPABASE_ANON_KEY.includes('VOTRE_');
-const db = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const $ = id => document.getElementById(id);
-let currentUser = null, editingScenes = [], renderer, scene, camera, mesh, raf, currentTexture = null;
-let activeProperty = null, activeScene = 0, isTourEditor = false, hsTool = 'pan', selectedHsId = null, draggingHsId = null;
-let lon = 0, lat = 0, isPointerDown = false, pointerMoved = false, px = 0, py = 0;
+const $ = (id) => document.getElementById(id);
+const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (v) => (v ? new Intl.NumberFormat('fr-FR').format(v) + ' €' : 'Prix sur demande');
 
-$('year').textContent = new Date().getFullYear();
+let user = null;
+let properties = [];
+let currentProp = null;
+let currentSceneIdx = 0;
+let tool = 'pan';
+let visitorMode = false;
+let selectedHsId = null;
+let draggingHsId = null;
+let pendingCoords = null;
+
+// Three.js (r128 global)
+const THREE = window.THREE;
+let renderer, scene3d, camera, sphere, currentTexture = null, raf = null;
+let lon = 0, lat = 0, isDown = false, moved = false, px = 0, py = 0;
 
 function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2800);
-}
-function money(v) { return v ? new Intl.NumberFormat('fr-FR').format(v) + ' €' : 'Prix sur demande'; }
-function esc(s = '') { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function openModal(id) { $(id).classList.remove('hidden'); }
-function closeModal(id) { $(id).classList.add('hidden'); }
-
-$('adminOpen').onclick = () => { openModal('adminModal'); if (!configured) toast('Configurez Supabase en suivant le fichier README.'); };
-document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeModal(b.dataset.close));
-
-$('loginForm').onsubmit = async e => {
-  e.preventDefault();
-  if (!db) { $('loginError').textContent = 'Configuration Supabase manquante.'; return; }
-  const { data, error } = await db.auth.signInWithPassword({ email: $('loginEmail').value, password: $('loginPassword').value });
-  if (error) { $('loginError').textContent = error.message; return; }
-  currentUser = data.user;
-  showDashboard();
-};
-
-$('logout').onclick = async () => {
-  await db.auth.signOut();
-  currentUser = null;
-  $('dashboardView').classList.add('hidden');
-  $('loginView').classList.remove('hidden');
-};
-
-async function restoreSession() {
-  if (!db) return;
-  const { data } = await db.auth.getSession();
-  if (data.session) { currentUser = data.session.user; showDashboard(); }
-}
-restoreSession();
-
-function showDashboard() {
-  $('loginView').classList.add('hidden');
-  $('dashboardView').classList.remove('hidden');
-  loadAdmin();
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
 }
 
-async function getProperties(publishedOnly = false) {
-  if (!db) return [];
-  let q = db.from('properties').select('*').order('created_at', { ascending: false });
-  if (publishedOnly) q = q.eq('published', true);
-  const { data, error } = await q;
-  if (error) { toast(error.message); return []; }
-  return data || [];
+function icons() {
+  if (window.lucide) window.lucide.createIcons();
 }
 
-async function loadPublic() {
-  const items = await getProperties(true);
-  $('listingCount').textContent = `${items.length} visite${items.length > 1 ? 's' : ''}`;
-  $('propertyGrid').innerHTML = items.length
-    ? items.map(p => `<article class="property-card" data-tour="${p.id}"><div class="property-image">${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="">` : ''}<span class="tour-chip">VISITE 360°</span></div><div class="property-content"><h3>${esc(p.title)}</h3><p>${esc(p.city)} · ${p.area ? `${p.area} m²` : ''}</p><div class="property-meta"><b class="property-price">${money(p.price)}</b><span>Explorer ↗</span></div></div></article>`).join('')
-    : '<div class="empty-state">Aucune visite virtuelle publiée pour le moment.</div>';
-  document.querySelectorAll('[data-tour]').forEach(el => el.onclick = () => openTour(el.dataset.tour, false));
+function normalizeScenes(raw) {
+  return (Array.isArray(raw) ? raw : []).map((s, i) => ({
+    id: s.id || crypto.randomUUID(),
+    name: s.name || `Pièce ${i + 1}`,
+    url: s.url,
+    isStart: Boolean(s.isStart || i === 0),
+    hotspots: Array.isArray(s.hotspots) ? s.hotspots : []
+  }));
 }
 
-async function loadAdmin() {
-  const items = await getProperties();
-  $('adminList').innerHTML = items.length
-    ? items.map(p => `<div class="admin-row"><div><b>${esc(p.title)}</b><small>${esc(p.city)} · ${(p.scenes || []).length} pièce(s) · ${p.published ? 'Publié' : 'Brouillon'}</small></div><div class="admin-actions"><button class="btn btn-outline" data-edit="${p.id}">Modifier</button><button class="btn btn-outline" data-hs="${p.id}">Hotspots 360°</button><button class="btn btn-outline" data-pub="${p.id}" data-state="${p.published}">${p.published ? 'Dépublier' : 'Publier'}</button><button class="btn btn-outline" data-del="${p.id}">Supprimer</button></div></div>`).join('')
-    : '<p>Aucun bien enregistré.</p>';
-  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editProperty(b.dataset.edit));
-  document.querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { closeModal('adminModal'); openTour(b.dataset.hs, true); });
-  document.querySelectorAll('[data-pub]').forEach(b => b.onclick = () => togglePublish(b.dataset.pub, b.dataset.state === 'true'));
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteProperty(b.dataset.del));
-}
-
-$('newProperty').onclick = () => { resetEditor(); $('editor').classList.remove('hidden'); };
-$('cancelEdit').onclick = () => $('editor').classList.add('hidden');
-
-function resetEditor() {
-  $('propertyForm').reset();
-  $('propertyId').value = '';
-  editingScenes = [];
-  renderScenes();
-  $('editorTitle').textContent = 'Nouveau bien';
-  $('saveMessage').textContent = '';
-}
-
-async function editProperty(id) {
-  const { data, error } = await db.from('properties').select('*').eq('id', id).single();
+async function loadProperties() {
+  const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending: false });
   if (error) return toast(error.message);
-  $('propertyId').value = data.id;
-  $('pTitle').value = data.title;
-  $('pPrice').value = data.price || '';
-  $('pCity').value = data.city;
-  $('pArea').value = data.area || '';
-  $('pDescription').value = data.description || '';
-  editingScenes = (data.scenes || []).map(s => ({ ...s, hotspots: Array.isArray(s.hotspots) ? s.hotspots : [] }));
-  renderScenes();
-  $('editorTitle').textContent = 'Modifier le bien';
-  $('editor').classList.remove('hidden');
+  properties = (data || []).map((p) => ({ ...p, scenes: normalizeScenes(p.scenes) }));
+  renderDashboard();
 }
 
-$('panoramaFiles').onchange = async e => {
-  const files = [...e.target.files];
-  if (!files.length) return;
-  for (const f of files) {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { toast('Format non accepté : ' + f.name); continue; }
-    if (f.size > 35 * 1024 * 1024) { toast('Image > 35 Mo : ' + f.name); continue; }
-    const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]/g, '-');
-    const path = `${currentUser.id}/${crypto.randomUUID()}-${safe}`;
-    const { error } = await db.storage.from('panoramas').upload(path, f, { upsert: false, contentType: f.type });
-    if (error) { toast('Échec import : ' + error.message); continue; }
-    const { data } = db.storage.from('panoramas').getPublicUrl(path);
-    editingScenes.push({ id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, ''), url: data.publicUrl, hotspots: [] });
-  }
-  renderScenes();
-  e.target.value = '';
-};
+function renderDashboard() {
+  const visible = user ? properties : properties.filter((p) => p.published);
+  $('prop-count').textContent = `${visible.length} bien${visible.length > 1 ? 's' : ''}`;
+  $('properties-grid').innerHTML = visible.length
+    ? visible.map((p) => `
+      <article class="bg-white border border-[#d8e6ec] rounded-2xl overflow-hidden shadow-sm flex flex-col">
+        <div class="h-44 bg-[#e6eff3] relative overflow-hidden">
+          ${p.cover_url ? `<img src="${esc(p.cover_url)}" class="w-full h-full object-cover" alt="" />` : ''}
+          <span class="absolute top-3 left-3 bg-white/95 text-[10px] font-bold px-2.5 py-1 rounded-lg">${p.scenes.length} pièce(s)</span>
+          ${user ? `<span class="absolute top-3 right-3 text-[10px] font-bold px-2.5 py-1 rounded-lg ${p.published ? 'bg-emerald-600 text-white' : 'bg-[#0d2a38] text-white'}">${p.published ? 'Publié' : 'Brouillon'}</span>` : ''}
+        </div>
+        <div class="p-4 flex-1 flex flex-col justify-between gap-4">
+          <div>
+            <h3 class="font-bold text-base">${esc(p.title)}</h3>
+            <p class="text-xs text-[#4a6a78]">${esc(p.city)} · ${p.area ? p.area + ' m²' : ''}</p>
+            <p class="text-sm font-bold text-brand mt-2">${money(p.price)}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button data-open="${p.id}" data-visitor="${user ? '0' : '1'}" class="flex-1 py-2 px-3 rounded-xl bg-[#0d2a38] text-white text-xs font-semibold">${user ? 'Ouvrir Studio' : 'Visiter 360°'}</button>
+            ${user ? `
+              <button data-pub="${p.id}" class="py-2 px-3 rounded-xl border border-[#d8e6ec] text-xs font-semibold">${p.published ? 'Dépublier' : 'Publier'}</button>
+              <button data-del="${p.id}" class="py-2 px-3 rounded-xl border border-red-200 text-red-600 text-xs font-semibold">Suppr.</button>
+            ` : ''}
+          </div>
+        </div>
+      </article>
+    `).join('')
+    : '<div class="col-span-full bg-white border border-[#d8e6ec] rounded-2xl p-10 text-center text-sm text-[#4a6a78]">Aucune visite disponible.</div>';
 
-function renderScenes() {
-  $('sceneList').innerHTML = editingScenes.map((s, i) => `<div class="scene-row"><img src="${esc(s.url)}" alt=""><span><b>${esc(s.name)}</b><br><small>Pièce ${i + 1} · ${(s.hotspots || []).length} hotspot(s)</small></span><button type="button" data-scene-name="${s.id}">Renommer</button><button type="button" data-scene-del="${s.id}">Retirer</button></div>`).join('') || '<p class="hint">Aucun panorama ajouté.</p>';
-  document.querySelectorAll('[data-scene-del]').forEach(b => b.onclick = () => { editingScenes = editingScenes.filter(s => s.id !== b.dataset.sceneDel); renderScenes(); });
-  document.querySelectorAll('[data-scene-name]').forEach(b => b.onclick = () => {
-    const s = editingScenes.find(x => x.id === b.dataset.sceneName);
-    const n = prompt('Nom de la pièce :', s.name);
-    if (n?.trim()) { s.name = n.trim(); renderScenes(); }
-  });
+  document.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openStudio(b.dataset.open, b.dataset.visitor === '1')));
+  document.querySelectorAll('[data-pub]').forEach((b) => (b.onclick = async () => {
+    const p = properties.find((x) => x.id === b.dataset.pub);
+    const { error } = await sb.from('properties').update({ published: !p.published }).eq('id', p.id);
+    if (error) return toast(error.message);
+    toast(p.published ? 'Dépublié.' : 'Publié.');
+    loadProperties();
+  }));
+  document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Supprimer ce bien ?')) return;
+    const { error } = await sb.from('properties').delete().eq('id', b.dataset.del);
+    if (error) return toast(error.message);
+    toast('Bien supprimé.');
+    loadProperties();
+  }));
+  icons();
 }
 
-$('propertyForm').onsubmit = async e => {
-  e.preventDefault();
-  if (!db) return;
-  const id = $('propertyId').value;
-  const record = {
-    title: $('pTitle').value.trim(),
-    price: Number($('pPrice').value) || null,
-    city: $('pCity').value.trim(),
-    area: Number($('pArea').value) || null,
-    description: $('pDescription').value.trim(),
-    scenes: editingScenes,
-    cover_url: editingScenes[0]?.url || null,
-    updated_at: new Date().toISOString()
+function initViewer() {
+  const host = $('viewer-canvas-container');
+  if (renderer) { cancelAnimationFrame(raf); renderer.dispose(); }
+  host.innerHTML = '';
+
+  scene3d = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(65, host.clientWidth / host.clientHeight, 0.1, 1200);
+  camera.position.set(0, 0, 0.1);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(host.clientWidth, host.clientHeight);
+  host.appendChild(renderer.domElement);
+
+  const geo = new THREE.SphereGeometry(500, 64, 48);
+  geo.scale(-1, 1, 1);
+  sphere = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  scene3d.add(sphere);
+
+  const el = renderer.domElement;
+  el.onpointerdown = (e) => { isDown = true; moved = false; px = e.clientX; py = e.clientY; el.setPointerCapture(e.pointerId); };
+  el.onpointermove = (e) => {
+    if (draggingHsId && !visitorMode && user) {
+      const yp = raycast(e);
+      if (yp) {
+        const hs = currentProp.scenes[currentSceneIdx].hotspots.find((h) => h.id === draggingHsId);
+        if (hs) { hs.yaw = yp.yaw; hs.pitch = yp.pitch; }
+      }
+      return;
+    }
+    if (!isDown) return;
+    const dx = e.clientX - px, dy = e.clientY - py;
+    if (Math.hypot(dx, dy) > 4) moved = true;
+    lon -= dx * 0.18;
+    lat = Math.max(-85, Math.min(85, lat + dy * 0.18));
+    px = e.clientX; py = e.clientY;
   };
-  if (!record.scenes.length) return toast('Ajoutez au moins un panorama.');
-  const res = id
-    ? await db.from('properties').update(record).eq('id', id)
-    : await db.from('properties').insert({ ...record, owner_id: currentUser.id });
-  if (res.error) return toast(res.error.message);
-  toast('Bien enregistré.');
-  $('editor').classList.add('hidden');
-  await loadAdmin();
-  await loadPublic();
-};
+  el.onpointerup = (e) => {
+    if (draggingHsId) { draggingHsId = null; isDown = false; return; }
+    if (!isDown) return;
+    isDown = false;
+    if (!moved && !visitorMode && user && (tool === 'nav' || tool === 'info')) {
+      const yp = raycast(e);
+      if (!yp) return;
+      pendingCoords = yp;
+      createHotspotAt(yp, tool);
+      setTool('pan');
+    }
+  };
+  el.onwheel = (e) => {
+    camera.fov = Math.max(35, Math.min(100, camera.fov + e.deltaY * 0.03));
+    camera.updateProjectionMatrix();
+  };
 
-async function togglePublish(id, state) {
-  const { error } = await db.from('properties').update({ published: !state }).eq('id', id);
-  if (error) toast(error.message);
-  else { toast(state ? 'Visite dépubliée.' : 'Visite publiée.'); loadAdmin(); loadPublic(); }
+  window.onresize = () => {
+    if (!renderer) return;
+    camera.aspect = host.clientWidth / host.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(host.clientWidth, host.clientHeight);
+  };
+
+  const loop = () => {
+    raf = requestAnimationFrame(loop);
+    const phi = THREE.MathUtils.degToRad(90 - lat);
+    const theta = THREE.MathUtils.degToRad(lon);
+    camera.lookAt(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta));
+    renderer.render(scene3d, camera);
+    renderHotspots();
+  };
+  loop();
 }
 
-async function deleteProperty(id) {
-  if (!confirm('Supprimer définitivement ce bien ?')) return;
-  const { error } = await db.from('properties').delete().eq('id', id);
-  if (error) toast(error.message);
-  else { loadAdmin(); loadPublic(); }
-}
-
-// --- VISITE 360° + HOTSPOTS ---
-function ensureHotspotUi() {
-  if (!$('hotspotLayer')) {
-    const layer = document.createElement('div');
-    layer.id = 'hotspotLayer';
-    layer.className = 'hotspot-layer';
-    $('viewer').appendChild(layer);
-  }
-  if (!$('hsToolbar')) {
-    const bar = document.createElement('div');
-    bar.id = 'hsToolbar';
-    bar.className = 'hs-toolbar hidden';
-    bar.innerHTML = `
-      <button type="button" data-hst="pan" class="active">Explorer</button>
-      <button type="button" data-hst="nav">+ Flèche pièce</button>
-      <button type="button" data-hst="info">+ Point info</button>
-      <button type="button" id="hsEditSelected" disabled>Modifier</button>
-      <button type="button" id="hsDelSelected" disabled>Supprimer</button>
-      <button type="button" id="hsSaveTour" class="primary">Enregistrer visite</button>
-    `;
-    $('tourModal').insertBefore(bar, $('tourModal').querySelector('.tour-bottom'));
-    bar.querySelectorAll('[data-hst]').forEach(btn => btn.onclick = () => setHsTool(btn.dataset.hst));
-    $('hsEditSelected').onclick = editSelectedHotspot;
-    $('hsDelSelected').onclick = deleteSelectedHotspot;
-    $('hsSaveTour').onclick = saveTourHotspots;
-  }
-}
-
-function setHsTool(t) {
-  hsTool = t;
-  document.querySelectorAll('#hsToolbar [data-hst]').forEach(b => b.classList.toggle('active', b.dataset.hst === t));
-  $('viewer').classList.toggle('placing', t === 'nav' || t === 'info');
-  if (t !== 'pan') toast(t === 'nav' ? 'Cliquez sur la pièce pour placer une flèche.' : 'Cliquez sur la pièce pour placer un point info.');
-}
-
-function syncHotspotButtons() {
-  const hasSel = Boolean(selectedHsId);
-  if ($('hsEditSelected')) $('hsEditSelected').disabled = !hasSel;
-  if ($('hsDelSelected')) $('hsDelSelected').disabled = !hasSel;
+function raycast(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(sphere)[0];
+  if (!hit) return null;
+  const v = hit.point.clone().normalize();
+  return {
+    pitch: 90 - THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(v.y, -1, 1))),
+    yaw: THREE.MathUtils.radToDeg(Math.atan2(v.z, v.x))
+  };
 }
 
 function yawPitchToVec(yaw, pitch) {
@@ -224,257 +190,327 @@ function yawPitchToVec(yaw, pitch) {
   return new THREE.Vector3(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta));
 }
 
-function vecToYawPitch(vec) {
-  const v = vec.clone().normalize();
-  return {
-    pitch: 90 - THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(v.y, -1, 1))),
-    yaw: THREE.MathUtils.radToDeg(Math.atan2(v.z, v.x))
-  };
+function loadScene(idx) {
+  currentSceneIdx = Math.max(0, Math.min(idx, currentProp.scenes.length - 1));
+  const sc = currentProp.scenes[currentSceneIdx];
+  if (!sc) return;
+  $('studio-scene-label').textContent = sc.name;
+  selectedHsId = null;
+  syncInspector();
+  new THREE.TextureLoader().load(sc.url, (tex) => {
+    if (currentTexture) currentTexture.dispose();
+    currentTexture = tex;
+    sphere.material.map = tex;
+    sphere.material.needsUpdate = true;
+  });
+  renderScenesSidebar();
+  renderHotspotsList();
+  renderVisitorThumbs();
 }
 
 function renderHotspots() {
-  const layer = $('hotspotLayer');
-  if (!layer || !renderer || !camera || !activeProperty) return;
-  const sc = activeProperty.scenes?.[activeScene];
-  const list = sc?.hotspots || [];
-  layer.innerHTML = '';
+  const layer = $('hotspots-layer');
+  const sc = currentProp?.scenes?.[currentSceneIdx];
+  if (!layer || !renderer || !camera || !sc) return;
   const w = layer.clientWidth, h = layer.clientHeight;
+  layer.innerHTML = '';
 
-  list.forEach(hs => {
+  (sc.hotspots || []).forEach((hs) => {
     const p = yawPitchToVec(hs.yaw, hs.pitch).project(camera);
     if (p.z > 1) return;
     const x = (p.x * 0.5 + 0.5) * w;
     const y = (-p.y * 0.5 + 0.5) * h;
 
-    const pin = document.createElement('button');
-    pin.type = 'button';
+    const pin = document.createElement('div');
     pin.className = `hs-pin ${hs.type} ${hs.id === selectedHsId ? 'selected' : ''}`;
     pin.style.left = `${x}px`;
     pin.style.top = `${y}px`;
-    pin.textContent = hs.type === 'nav' ? `↗ ${hs.label || 'Pièce'}` : `ⓘ ${hs.label || 'Info'}`;
+    pin.innerHTML = `
+      <div class="hs-circle">${hs.type === 'nav' ? '↑' : 'i'}</div>
+      <div class="hs-label">${esc(hs.label || (hs.type === 'nav' ? 'Pièce' : 'Info'))}</div>
+    `;
 
-    pin.onpointerdown = e => {
+    pin.onpointerdown = (e) => {
       e.stopPropagation();
       selectedHsId = hs.id;
-      syncHotspotButtons();
-      if (isTourEditor && currentUser) draggingHsId = hs.id;
+      syncInspector();
+      renderHotspotsList();
+      if (!visitorMode && user) draggingHsId = hs.id;
     };
 
-    pin.onclick = e => {
+    pin.onclick = (e) => {
       e.stopPropagation();
-      if (draggingHsId) return;
+      if (!visitorMode && user) return;
       if (hs.type === 'nav' && hs.targetSceneId) {
-        const idx = (activeProperty.scenes || []).findIndex(s => s.id === hs.targetSceneId);
-        if (idx >= 0) selectScene(idx);
-        else toast('Pièce cible introuvable.');
+        const idx = currentProp.scenes.findIndex((s) => s.id === hs.targetSceneId);
+        if (idx >= 0) loadScene(idx);
       } else if (hs.type === 'info') {
-        $('tourInfo').textContent = `${hs.label || 'Information'} — ${hs.description || ''}`;
-        $('tourInfo').classList.remove('hidden');
+        $('info-title').textContent = hs.label || 'Information';
+        $('info-desc').textContent = hs.description || '';
+        $('modal-info').classList.remove('hidden');
       }
     };
     layer.appendChild(pin);
   });
 }
 
-function editSelectedHotspot() {
-  const sc = activeProperty?.scenes?.[activeScene];
-  const hs = sc?.hotspots?.find(h => h.id === selectedHsId);
-  if (!hs) return;
-  const label = prompt('Libellé / Titre :', hs.label || '');
-  if (label !== null && label.trim()) hs.label = label.trim();
-  if (hs.type === 'nav') {
-    const names = (activeProperty.scenes || []).map((s, i) => `${i + 1}: ${s.name}`).join('\n');
-    const pick = prompt(`Numéro de la pièce cible :\n${names}`, String((activeProperty.scenes || []).findIndex(s => s.id === hs.targetSceneId) + 1));
-    const idx = Number(pick) - 1;
-    if (activeProperty.scenes?.[idx]) hs.targetSceneId = activeProperty.scenes[idx].id;
-  } else {
-    const desc = prompt('Description :', hs.description || '');
-    if (desc !== null) hs.description = desc.trim();
-  }
-  renderHotspots();
+function createHotspotAt(yp, type) {
+  const sc = currentProp.scenes[currentSceneIdx];
+  const next = currentProp.scenes[(currentSceneIdx + 1) % currentProp.scenes.length];
+  const hs = {
+    id: crypto.randomUUID(),
+    type,
+    yaw: yp.yaw,
+    pitch: yp.pitch,
+    label: type === 'nav' ? `Vers ${next?.name || 'Pièce'}` : 'Point info',
+    targetSceneId: next?.id || '',
+    description: ''
+  };
+  sc.hotspots.push(hs);
+  selectedHsId = hs.id;
+  syncInspector();
+  renderHotspotsList();
+  renderScenesSidebar();
 }
 
-function deleteSelectedHotspot() {
-  const sc = activeProperty?.scenes?.[activeScene];
-  if (!sc || !selectedHsId) return;
-  sc.hotspots = (sc.hotspots || []).filter(h => h.id !== selectedHsId);
-  selectedHsId = null;
-  syncHotspotButtons();
-  renderHotspots();
+function syncInspector() {
+  const sc = currentProp?.scenes?.[currentSceneIdx];
+  const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
+  if (!hs || visitorMode || !user) { $('inspector').classList.add('hidden'); return; }
+  $('inspector').classList.remove('hidden');
+  $('insp-type').value = hs.type;
+  $('insp-label').value = hs.label || '';
+  $('insp-desc').value = hs.description || '';
+  $('insp-nav-wrap').classList.toggle('hidden', hs.type !== 'nav');
+  $('insp-desc-wrap').classList.toggle('hidden', hs.type !== 'info');
+  const sel = $('insp-target');
+  sel.innerHTML = currentProp.scenes.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  sel.value = hs.targetSceneId || '';
 }
 
-async function saveTourHotspots() {
-  if (!db || !currentUser || !activeProperty) return toast('Connectez-vous en administrateur.');
-  const { error } = await db.from('properties').update({
-    scenes: activeProperty.scenes || [],
-    updated_at: new Date().toISOString()
-  }).eq('id', activeProperty.id);
-  if (error) return toast(error.message);
-  toast('Visite et hotspots enregistrés.');
-  await loadAdmin();
+function renderHotspotsList() {
+  const sc = currentProp?.scenes?.[currentSceneIdx];
+  const list = sc?.hotspots || [];
+  $('hotspot-count').textContent = String(list.length);
+  $('hotspots-list').innerHTML = list.map((hs) => `
+    <div data-hs="${hs.id}" class="px-3 py-2 rounded-xl border text-xs flex items-center justify-between cursor-pointer ${hs.id === selectedHsId ? 'bg-[#e6f1f5] border-[#5da2b5] font-semibold' : 'bg-[#f4f8fa] border-[#d8e6ec]'}">
+      <span class="truncate">${hs.type === 'nav' ? '↗ ' : 'ⓘ '}${esc(hs.label || 'Hotspot')}</span>
+      <button data-hsdel="${hs.id}" class="text-[#4a6a78] hover:text-red-600 ml-2">×</button>
+    </div>
+  `).join('');
+  document.querySelectorAll('[data-hs]').forEach((el) => (el.onclick = () => { selectedHsId = el.dataset.hs; syncInspector(); renderHotspotsList(); }));
+  document.querySelectorAll('[data-hsdel]').forEach((btn) => (btn.onclick = (e) => {
+    e.stopPropagation();
+    sc.hotspots = sc.hotspots.filter((h) => h.id !== btn.dataset.hsdel);
+    if (selectedHsId === btn.dataset.hsdel) selectedHsId = null;
+    syncInspector(); renderHotspotsList(); renderScenesSidebar();
+  }));
 }
 
-function selectScene(idx) {
-  activeScene = idx;
-  selectedHsId = null;
-  syncHotspotButtons();
-  document.querySelectorAll('[data-scene]').forEach((b, i) => b.classList.toggle('active', i === idx));
-  setTexture(activeProperty.scenes[idx].url);
+function renderScenesSidebar() {
+  $('scene-count').textContent = String(currentProp.scenes.length);
+  $('scenes-list').innerHTML = currentProp.scenes.map((s, i) => `
+    <div data-sc="${i}" class="p-2 rounded-xl border cursor-pointer flex items-center gap-2.5 ${i === currentSceneIdx ? 'bg-[#e6f1f5] border-[#5da2b5]' : 'bg-white border-[#d8e6ec]'}">
+      <img src="${esc(s.url)}" class="w-12 h-10 rounded-lg object-cover shrink-0 bg-[#0d2a38]" alt="" />
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-bold truncate">${esc(s.name)}</div>
+        <div class="text-[10px] text-[#4a6a78]">${s.hotspots.length} hotspot(s)${s.isStart ? ' · Départ' : ''}</div>
+      </div>
+      ${user ? `
+        <button data-star="${i}" title="Départ" class="text-xs ${s.isStart ? 'text-brand' : 'text-[#94a3b8]'}">★</button>
+        <button data-ren="${i}" title="Renommer" class="text-xs text-[#4a6a78]">✎</button>
+        <button data-scdel="${i}" title="Supprimer" class="text-xs text-[#4a6a78] hover:text-red-600">×</button>
+      ` : ''}
+    </div>
+  `).join('');
+  document.querySelectorAll('[data-sc]').forEach((el) => (el.onclick = () => loadScene(Number(el.dataset.sc))));
+  document.querySelectorAll('[data-star]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const idx = Number(b.dataset.star);
+    currentProp.scenes.forEach((s, i) => (s.isStart = i === idx));
+    const chosen = currentProp.scenes[idx];
+    currentProp.scenes = [chosen, ...currentProp.scenes.filter((_, i) => i !== idx)];
+    loadScene(0);
+  }));
+  document.querySelectorAll('[data-ren]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const idx = Number(b.dataset.ren);
+    const name = prompt('Nom de la pièce :', currentProp.scenes[idx].name);
+    if (name?.trim()) { currentProp.scenes[idx].name = name.trim(); renderScenesSidebar(); }
+  }));
+  document.querySelectorAll('[data-scdel]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const idx = Number(b.dataset.scdel);
+    currentProp.scenes.splice(idx, 1);
+    loadScene(0);
+  }));
 }
 
-async function openTour(id, editorMode = false) {
-  const { data, error } = await db.from('properties').select('*').eq('id', id).single();
-  if (error || !data) return toast('Visite introuvable.');
-  activeProperty = { ...data, scenes: (data.scenes || []).map(s => ({ ...s, hotspots: Array.isArray(s.hotspots) ? s.hotspots : [] })) };
-  if (!activeProperty.scenes.length) return toast('Aucun panorama sur ce bien.');
-
-  isTourEditor = Boolean(editorMode && currentUser);
-  activeScene = 0;
-  selectedHsId = null;
-  $('tourTitle').textContent = activeProperty.title;
-  $('tourSubtitle').textContent = `${activeProperty.city} · ${money(activeProperty.price)}`;
-  $('tourInfo').textContent = activeProperty.description || '';
-  $('tourInfo').classList.toggle('hidden', !activeProperty.description);
-  $('tourModal').classList.remove('hidden');
-
-  ensureHotspotUi();
-  $('hsToolbar').classList.toggle('hidden', !isTourEditor);
-  setHsTool('pan');
-  syncHotspotButtons();
-
-  $('sceneButtons').innerHTML = activeProperty.scenes.map((s, i) => `<button data-scene="${i}" class="${i === 0 ? 'active' : ''}">${esc(s.name)}</button>`).join('');
-  document.querySelectorAll('[data-scene]').forEach(b => b.onclick = () => selectScene(Number(b.dataset.scene)));
-  initViewer(activeProperty.scenes[0].url);
+function renderVisitorThumbs() {
+  $('visitor-thumbs').innerHTML = currentProp.scenes.map((s, i) => `
+    <button data-vsc="${i}" class="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${i === currentSceneIdx ? 'bg-brand text-white' : 'bg-[#f0f5f7] text-[#0d2a38]'}">${esc(s.name)}</button>
+  `).join('');
+  document.querySelectorAll('[data-vsc]').forEach((b) => (b.onclick = () => loadScene(Number(b.dataset.vsc))));
 }
 
-function initViewer(url) {
-  const host = $('viewer');
-  if (renderer) { cancelAnimationFrame(raf); renderer.dispose(); }
-  host.innerHTML = '<div id="viewerLoading">Chargement de la visite…</div>';
-  ensureHotspotUi();
-
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(75, host.clientWidth / host.clientHeight, 0.1, 1100);
-  camera.position.set(0, 0, 0.1);
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(host.clientWidth, host.clientHeight);
-  host.appendChild(renderer.domElement);
-
-  const geometry = new THREE.SphereGeometry(500, 60, 40);
-  geometry.scale(-1, 1, 1);
-  mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  scene.add(mesh);
-
-  lon = 0; lat = 0;
-  const el = renderer.domElement;
-
-  const raycastSphere = e => {
-    const rect = el.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObject(mesh)[0];
-    return hit ? vecToYawPitch(hit.point) : null;
-  };
-
-  el.onpointerdown = e => {
-    isPointerDown = true; pointerMoved = false; px = e.clientX; py = e.clientY;
-    el.setPointerCapture(e.pointerId);
-  };
-  el.onpointermove = e => {
-    if (draggingHsId && isTourEditor) {
-      const yp = raycastSphere(e);
-      if (yp) {
-        const hs = activeProperty.scenes[activeScene].hotspots.find(h => h.id === draggingHsId);
-        if (hs) { hs.yaw = yp.yaw; hs.pitch = yp.pitch; }
-      }
-      return;
-    }
-    if (!isPointerDown) return;
-    const dx = e.clientX - px, dy = e.clientY - py;
-    if (Math.hypot(dx, dy) > 4) pointerMoved = true;
-    lon -= dx * 0.15;
-    lat = Math.max(-85, Math.min(85, lat + dy * 0.15));
-    px = e.clientX; py = e.clientY;
-  };
-  el.onpointerup = e => {
-    if (draggingHsId) { draggingHsId = null; isPointerDown = false; return; }
-    if (!isPointerDown) return;
-    isPointerDown = false;
-    if (!pointerMoved && isTourEditor && (hsTool === 'nav' || hsTool === 'info')) {
-      const yp = raycastSphere(e);
-      if (!yp) return;
-      const sc = activeProperty.scenes[activeScene];
-      sc.hotspots = sc.hotspots || [];
-      const nextScene = activeProperty.scenes[(activeScene + 1) % activeProperty.scenes.length];
-      const newHs = {
-        id: crypto.randomUUID(),
-        type: hsTool,
-        yaw: yp.yaw,
-        pitch: yp.pitch,
-        label: hsTool === 'nav' ? (nextScene?.name || 'Pièce suivante') : 'Point info',
-        targetSceneId: nextScene?.id || '',
-        description: ''
-      };
-      sc.hotspots.push(newHs);
-      selectedHsId = newHs.id;
-      syncHotspotButtons();
-      setHsTool('pan');
-      editSelectedHotspot();
-    }
-  };
-  el.onwheel = e => {
-    camera.fov = Math.max(35, Math.min(100, camera.fov + e.deltaY * 0.03));
-    camera.updateProjectionMatrix();
-  };
-
-  setTexture(url);
-  const animate = () => {
-    raf = requestAnimationFrame(animate);
-    const phi = THREE.MathUtils.degToRad(90 - lat), theta = THREE.MathUtils.degToRad(lon);
-    camera.lookAt(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta));
-    renderer.render(scene, camera);
-    renderHotspots();
-  };
-  animate();
-
-  window.onresize = () => {
-    if (!renderer) return;
-    camera.aspect = host.clientWidth / host.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(host.clientWidth, host.clientHeight);
-  };
+function setVisitorMode(enabled) {
+  visitorMode = enabled || !user;
+  $('sidebar-left').classList.toggle('hidden', visitorMode);
+  $('sidebar-right').classList.toggle('hidden', visitorMode);
+  $('editor-tools').classList.toggle('hidden', visitorMode);
+  $('btn-save-studio').classList.toggle('hidden', visitorMode);
+  $('btn-toggle-visitor').classList.toggle('hidden', visitorMode);
+  $('visitor-hud').classList.toggle('hidden', !visitorMode);
+  $('visitor-thumbs').classList.toggle('hidden', !visitorMode);
+  $('visitor-title').textContent = currentProp.title;
+  $('visitor-price').textContent = money(currentProp.price);
+  $('visitor-meta').textContent = `${currentProp.area ? currentProp.area + ' m² · ' : ''}${currentProp.city}`;
+  setTool('pan');
+  syncInspector();
 }
 
-function setTexture(url) {
-  if ($('viewerLoading')) $('viewerLoading').classList.remove('hidden');
-  new THREE.TextureLoader().load(url, t => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    if (currentTexture) currentTexture.dispose();
-    currentTexture = t;
-    if (mesh) { mesh.material.map = t; mesh.material.needsUpdate = true; }
-    if ($('viewerLoading')) $('viewerLoading').classList.add('hidden');
-  }, undefined, () => {
-    if ($('viewerLoading')) $('viewerLoading').textContent = 'Impossible de charger ce panorama.';
+function setTool(next) {
+  tool = next;
+  document.querySelectorAll('.tool-btn').forEach((b) => {
+    const active = b.dataset.tool === next;
+    b.className = `tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${active ? 'bg-[#0d2a38] text-white' : 'text-[#4a6a78]'}`;
   });
+  $('viewer-canvas-container').classList.toggle('placing', next === 'nav' || next === 'info');
+  $('placement-banner').classList.toggle('hidden', next !== 'nav' && next !== 'info');
+  $('placement-text').textContent = next === 'nav' ? 'Cliquez pour placer une flèche' : 'Cliquez pour placer un point info';
 }
 
-$('closeTour').onclick = () => {
-  $('tourModal').classList.add('hidden');
+async function openStudio(id, forceVisitor = false) {
+  currentProp = properties.find((p) => p.id === id);
+  if (!currentProp) return;
+  $('studio-title').textContent = currentProp.title;
+  $('dashboard-view').classList.add('hidden');
+  $('studio-view').classList.remove('hidden');
+  $('studio-view').classList.add('flex');
+  initViewer();
+  setVisitorMode(forceVisitor);
+  if (currentProp.scenes.length) loadScene(0);
+  icons();
+}
+
+// Événements UI
+$('btn-back-dashboard').onclick = () => {
   if (raf) cancelAnimationFrame(raf);
-  if (currentTexture) { currentTexture.dispose(); currentTexture = null; }
-  if (renderer) { renderer.dispose(); renderer = null; }
+  $('studio-view').classList.add('hidden');
+  $('studio-view').classList.remove('flex');
+  $('dashboard-view').classList.remove('hidden');
+  loadProperties();
+};
+document.querySelectorAll('.tool-btn').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+$('btn-cancel-placement').onclick = () => setTool('pan');
+$('btn-toggle-visitor').onclick = () => setVisitorMode(true);
+$('btn-exit-visitor').onclick = () => setVisitorMode(false);
+$('btn-zoom-in').onclick = () => { camera.fov = Math.max(35, camera.fov - 6); camera.updateProjectionMatrix(); };
+$('btn-zoom-out').onclick = () => { camera.fov = Math.min(100, camera.fov + 6); camera.updateProjectionMatrix(); };
+$('btn-reset-cam').onclick = () => { lon = 0; lat = 0; camera.fov = 65; camera.updateProjectionMatrix(); };
+$('btn-close-info').onclick = () => $('modal-info').classList.add('hidden');
+$('btn-close-insp').onclick = () => { selectedHsId = null; syncInspector(); renderHotspotsList(); };
+$('btn-move-hs').onclick = () => { if (selectedHsId) { draggingHsId = selectedHsId; toast('Glissez le pin sur la sphère.'); } };
+$('btn-del-hs').onclick = () => {
+  const sc = currentProp.scenes[currentSceneIdx];
+  sc.hotspots = sc.hotspots.filter((h) => h.id !== selectedHsId);
+  selectedHsId = null; syncInspector(); renderHotspotsList(); renderScenesSidebar();
 };
 
-$('shareTour').onclick = async () => {
-  const u = location.origin + location.pathname + '?tour=' + activeProperty.id;
-  if (navigator.share) { try { await navigator.share({ title: activeProperty.title, url: u }); } catch {} }
-  else { await navigator.clipboard.writeText(u); toast('Lien copié.'); }
+['insp-type', 'insp-target', 'insp-label', 'insp-desc'].forEach((id) => {
+  $(id).oninput = $(id).onchange = () => {
+    const sc = currentProp.scenes[currentSceneIdx];
+    const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
+    if (!hs) return;
+    hs.type = $('insp-type').value;
+    hs.targetSceneId = $('insp-target').value;
+    hs.label = $('insp-label').value;
+    hs.description = $('insp-desc').value;
+    $('insp-nav-wrap').classList.toggle('hidden', hs.type !== 'nav');
+    $('insp-desc-wrap').classList.toggle('hidden', hs.type !== 'info');
+    renderHotspotsList();
+  };
+});
+
+window.onkeydown = (e) => {
+  if (e.key === 'Delete' && selectedHsId && !visitorMode && user) $('btn-del-hs').click();
 };
 
-async function routeTour() {
-  const id = new URLSearchParams(location.search).get('tour');
-  if (id) openTour(id, false);
+$('input-upload-scenes').onchange = async (e) => {
+  if (!user || !currentProp) return;
+  for (const f of [...e.target.files]) {
+    const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]/g, '-');
+    const path = `${user.id}/${crypto.randomUUID()}-${safe}`;
+    const { error } = await sb.storage.from('panoramas').upload(path, f, { contentType: f.type });
+    if (error) { toast(error.message); continue; }
+    const { data } = sb.storage.from('panoramas').getPublicUrl(path);
+    currentProp.scenes.push({ id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, ''), url: data.publicUrl, isStart: currentProp.scenes.length === 0, hotspots: [] });
+  }
+  e.target.value = '';
+  loadScene(currentProp.scenes.length - 1);
+};
+
+$('btn-save-studio').onclick = async () => {
+  if (!user || !currentProp) return;
+  const cover = currentProp.scenes[0]?.url || null;
+  const { error } = await sb.from('properties').update({ scenes: currentProp.scenes, cover_url: cover, updated_at: new Date().toISOString() }).eq('id', currentProp.id);
+  toast(error ? error.message : 'Visite et hotspots enregistrés.');
+};
+
+$('btn-share-tour').onclick = async () => {
+  const u = `${location.origin}${location.pathname}?tour=${currentProp.id}`;
+  await navigator.clipboard.writeText(u);
+  toast('Lien visite copié.');
+};
+
+// Auth & CRUD
+$('btn-open-login').onclick = () => $('modal-login').classList.remove('hidden');
+$('btn-cancel-login').onclick = () => $('modal-login').classList.add('hidden');
+$('form-login').onsubmit = async (e) => {
+  e.preventDefault();
+  const { data, error } = await sb.auth.signInWithPassword({ email: $('login-email').value, password: $('login-password').value });
+  if (error) return toast(error.message);
+  user = data.user;
+  $('modal-login').classList.add('hidden');
+  syncAuthUi();
+  loadProperties();
+};
+$('btn-logout').onclick = async () => { await sb.auth.signOut(); user = null; syncAuthUi(); loadProperties(); };
+$('btn-new-property').onclick = () => $('modal-property').classList.remove('hidden');
+$('btn-cancel-prop').onclick = () => $('modal-property').classList.add('hidden');
+$('form-property').onsubmit = async (e) => {
+  e.preventDefault();
+  const { data, error } = await sb.from('properties').insert({
+    owner_id: user.id,
+    title: $('prop-title').value.trim(),
+    price: Number($('prop-price').value) || null,
+    area: Number($('prop-area').value) || null,
+    city: $('prop-city').value.trim(),
+    description: $('prop-desc').value.trim(),
+    scenes: [],
+    published: false
+  }).select().single();
+  if (error) return toast(error.message);
+  $('form-property').reset();
+  $('modal-property').classList.add('hidden');
+  await loadProperties();
+  openStudio(data.id, false);
+};
+
+function syncAuthUi() {
+  $('btn-open-login').classList.toggle('hidden', Boolean(user));
+  $('btn-logout').classList.toggle('hidden', !user);
+  $('btn-new-property').classList.toggle('hidden', !user);
+  $('auth-status').classList.toggle('hidden', !user);
+  $('auth-status').textContent = user ? user.email : '';
 }
-loadPublic().then(routeTour);
+
+const { data: sess } = await sb.auth.getSession();
+user = sess.session?.user || null;
+syncAuthUi();
+await loadProperties();
+
+const tourParam = new URLSearchParams(location.search).get('tour');
+if (tourParam && properties.some((p) => p.id === tourParam)) {
+  openStudio(tourParam, true);
+}
