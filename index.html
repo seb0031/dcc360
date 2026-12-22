@@ -15,46 +15,42 @@
         extend: {
           fontFamily: { sans: ['Inter', 'sans-serif'] },
           colors: {
-            brand: '#f59300',
-            'brand-hover': '#db8300',
-            petrol: '#0d2a38',
-            coastal: '#5da2b5'
+            brand: 'var(--brand-color)',
+            'brand-hover': 'var(--brand-color-hover)',
+            petrol: { DEFAULT: '#0d2a38', light: '#163d50' },
+            coastal: { DEFAULT: '#5da2b5', light: '#7ab8c7', pale: '#e6f1f5' }
           }
         }
       }
     };
   </script>
   <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Inter', sans-serif; background: #f4f8fa; color: #0d2a38; }
+    :root { --brand-color: #f59300; --brand-color-hover: #db8300; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { background-color: #f4f8fa; color: #0d2a38; font-family: 'Inter', sans-serif; overflow: hidden; margin: 0; padding: 0; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f4f8fa; }
+    ::-webkit-scrollbar-thumb { background: #bdd2dc; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #5da2b5; }
+
+    /* Styles Hotspots repris de exemple.html */
+    .hotspot-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease; z-index: 20; user-select: none; }
+    .hotspot-pin:hover { transform: translate(-50%, -50%) scale(1.15); z-index: 30; }
+    .hotspot-pin.selected { z-index: 40; transform: translate(-50%, -50%) scale(1.18); }
+    .hotspot-pin.selected .hotspot-icon { box-shadow: 0 0 0 4px var(--brand-color), 0 0 24px rgba(245, 147, 0, 0.65); }
+    .hotspot-pin.dragging { cursor: grabbing !important; z-index: 50; transition: none !important; }
+    @keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.8; } 100% { transform: scale(1.9); opacity: 0; } }
+    .hotspot-pulse::before { content: ''; position: absolute; inset: -4px; border-radius: 9999px; border: 2px solid currentColor; animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; pointer-events: none; }
+
     #viewer-canvas-container canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; }
     #viewer-canvas-container canvas:active { cursor: grabbing; }
-    #viewer-canvas-container.placing canvas { cursor: crosshair !important; }
-    .hs-pin {
-      position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-      cursor: grab; user-select: none; z-index: 20;
-    }
-    .hs-pin:active { cursor: grabbing; }
-    .hs-circle {
-      width: 44px; height: 44px; border-radius: 9999px; color: #fff;
-      display: grid; place-items: center; border: 3px solid #fff;
-      box-shadow: 0 10px 24px rgba(13, 42, 56, .32);
-    }
-    .hs-pin.nav .hs-circle { background: #10b981; }
-    .hs-pin.info .hs-circle { background: #0ea5e9; }
-    .hs-pin.selected .hs-circle { box-shadow: 0 0 0 4px #f59300, 0 10px 24px rgba(13, 42, 56, .4); }
-    .hs-label {
-      background: rgba(13, 42, 56, .92); color: #fff; font-size: 11px; font-weight: 600;
-      padding: 3px 10px; border-radius: 9999px; white-space: nowrap;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
-    }
-    .toast {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: #0d2a38; color: #fff; padding: 10px 16px; border-radius: 12px;
-      font-size: 12px; font-weight: 600; z-index: 100; opacity: 0; pointer-events: none; transition: .2s;
-    }
-    .toast.show { opacity: 1; }
+    #viewer-canvas-container.placing-hotspot canvas { cursor: crosshair !important; }
+    #viewer-canvas-container.repositioning-hotspot canvas { cursor: move !important; }
+
+    @keyframes slideUp { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+    .toast-anim { animation: slideUp 0.25s ease-out forwards; }
+
+    /* Cadre visiteur ratio 2:1 centré */
     #studio-view.visitor-2-1 {
       flex: 0 1 auto !important;
       width: min(1160px, 94vw, 164vh) !important;
@@ -66,11 +62,11 @@
     }
   </style>
 </head>
-<body class="h-screen w-screen flex flex-col overflow-hidden bg-[#f4f8fa] text-[#0d2a38] select-none">
+<body class="h-screen w-screen flex flex-col bg-[#f4f8fa] text-[#0d2a38] select-none">
 
   <!-- DASHBOARD / LISTE DES BIENS -->
   <div id="dashboard-view" class="flex-1 flex flex-col min-h-0">
-    <header class="h-16 bg-white border-b border-[#d8e6ec] px-5 flex items-center justify-between shrink-0">
+    <header class="h-16 bg-white border-b border-[#d8e6ec] px-5 flex items-center justify-between shrink-0 shadow-sm">
       <div class="flex items-center gap-3">
         <div class="w-9 h-9 rounded-xl bg-[#0d2a38] text-white font-extrabold text-xs flex items-center justify-center">DCC</div>
         <div>
@@ -97,14 +93,14 @@
           </div>
           <span id="prop-count" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white border border-[#d8e6ec]">0 bien</span>
         </div>
-        <div id="properties-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+        <div id="properties-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
       </div>
     </main>
   </div>
 
-  <!-- STUDIO 360° (3 COLONNES) -->
-  <div id="studio-view" class="hidden flex-1 flex-col min-h-0">
-    <header class="h-14 bg-white border-b border-[#d8e6ec] px-3 sm:px-5 flex items-center justify-between shrink-0 z-30">
+  <!-- STUDIO 360° -->
+  <div id="studio-view" class="hidden flex-1 flex-col relative w-full h-full overflow-hidden">
+    <header id="editor-topbar" class="h-14 bg-white border-b border-[#d8e6ec] px-3 sm:px-5 flex items-center justify-between shrink-0 z-30 shadow-sm">
       <div class="flex items-center gap-3 min-w-0">
         <button id="btn-back-dashboard" class="px-3 py-1.5 rounded-lg bg-[#f0f5f7] hover:bg-[#e6eff3] border border-[#d8e6ec] text-xs font-semibold flex items-center gap-1.5">
           <i data-lucide="arrow-left" class="w-4 h-4"></i> Biens
@@ -115,15 +111,15 @@
         </div>
       </div>
 
-      <div id="editor-tools" class="flex items-center gap-1 bg-[#f4f8fa] p-1 rounded-xl border border-[#d8e6ec]">
-        <button data-tool="pan" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-[#0d2a38] text-white">
-          <i data-lucide="move" class="w-3.5 h-3.5"></i> Explorer
+      <div id="editor-tools" class="flex items-center gap-1.5 bg-[#f4f8fa] p-1 rounded-xl border border-[#d8e6ec]">
+        <button data-tool="pan" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 bg-[#0d2a38] text-white transition">
+          <i data-lucide="move" class="w-3.5 h-3.5"></i> <span class="hidden md:inline">Explorer</span>
         </button>
-        <button data-tool="nav" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-[#4a6a78]">
-          <i data-lucide="arrow-up-circle" class="w-3.5 h-3.5 text-emerald-600"></i> + Flèche
+        <button data-tool="nav" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 text-[#4a6a78] hover:text-[#0d2a38] transition">
+          <i data-lucide="arrow-up-circle" class="w-3.5 h-3.5 text-emerald-600"></i> <span class="hidden md:inline">+ Flèche</span>
         </button>
-        <button data-tool="info" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-[#4a6a78]">
-          <i data-lucide="info" class="w-3.5 h-3.5 text-sky-600"></i> + Info
+        <button data-tool="info" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 text-[#4a6a78] hover:text-[#0d2a38] transition">
+          <i data-lucide="info" class="w-3.5 h-3.5 text-sky-600"></i> <span class="hidden md:inline">+ Info</span>
         </button>
       </div>
 
@@ -132,7 +128,7 @@
         <button id="btn-share-tour" class="px-3 py-1.5 rounded-lg border border-[#d8e6ec] bg-[#f0f5f7] text-xs font-semibold hidden sm:flex items-center gap-1.5">
           <i data-lucide="share-2" class="w-3.5 h-3.5 text-[#5da2b5]"></i> Partager
         </button>
-        <button id="btn-toggle-visitor" class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold flex items-center gap-1.5">
+        <button id="btn-toggle-visitor" class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
           <i data-lucide="eye" class="w-3.5 h-3.5"></i> Mode Visiteur
         </button>
       </div>
@@ -158,33 +154,35 @@
 
       <!-- Centre : Viewer 360° -->
       <div class="flex-1 relative bg-[#0d2a38] overflow-hidden">
-        <div id="viewer-canvas-container" class="w-full h-full"></div>
+        <div id="viewer-canvas-container" class="w-full h-full relative"></div>
         <div id="hotspots-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
 
-        <div id="placement-banner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-white/95 border border-brand px-4 py-2 rounded-full shadow-xl flex items-center gap-2 text-xs font-semibold">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="placement-text">Cliquez pour placer une flèche</span>
-          <button id="btn-cancel-placement" class="ml-2 text-[#5da2b5] underline">Annuler</button>
+        <div id="placement-banner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-white/95 backdrop-blur border border-brand px-4 py-2 rounded-full shadow-xl flex items-center gap-2 text-xs font-medium">
+          <span id="placement-banner-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="placement-text">Cliquez sur la vue 360° pour placer une flèche</span>
+          <button id="btn-cancel-placement" class="ml-2 text-[#5da2b5] hover:text-[#0d2a38] font-semibold underline">Annuler</button>
         </div>
 
-        <div id="visitor-hud" class="hidden absolute top-4 left-4 right-4 z-30 flex items-start justify-between pointer-events-none">
-          <div class="pointer-events-auto bg-white/95 backdrop-blur border border-[#d8e6ec] rounded-2xl px-4 py-2.5 shadow-xl">
+        <div id="visitor-hud" class="hidden absolute top-0 left-0 right-0 p-4 flex items-start justify-between pointer-events-none z-30 bg-gradient-to-b from-[#0d2a38]/70 via-[#0d2a38]/25 to-transparent">
+          <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-[#d8e6ec] rounded-2xl px-4 py-2.5 shadow-xl max-w-sm">
             <div class="flex items-center gap-2">
               <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#0d2a38] text-white">DCC Immobilier</span>
               <span id="visitor-price" class="text-sm font-bold text-brand"></span>
             </div>
-            <div id="visitor-title" class="text-sm font-bold mt-1"></div>
+            <div id="visitor-title" class="text-sm font-bold mt-1 truncate"></div>
             <div id="visitor-meta" class="text-[11px] text-[#4a6a78]"></div>
           </div>
-          <button id="btn-exit-visitor" class="hidden pointer-events-auto px-3.5 py-2 rounded-xl bg-[#0d2a38] text-white text-xs font-semibold shadow-lg">Éditeur</button>
+          <button id="btn-exit-visitor" class="hidden pointer-events-auto px-3.5 py-2 rounded-xl bg-[#0d2a38] hover:bg-[#163d50] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Éditeur
+          </button>
         </div>
 
-        <div id="visitor-thumbs" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[92vw] bg-white/95 border border-[#d8e6ec] rounded-2xl p-2 shadow-2xl flex gap-2 overflow-x-auto"></div>
+        <div id="visitor-thumbs" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[92vw] bg-white/90 backdrop-blur-md border border-[#d8e6ec] rounded-2xl p-2 shadow-2xl flex items-center gap-2 overflow-x-auto"></div>
 
-        <div class="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5 bg-white/90 border border-[#d8e6ec] p-1.5 rounded-xl shadow-lg">
-          <button id="btn-zoom-in" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
-          <button id="btn-zoom-out" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
-          <button id="btn-reset-cam" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
+        <div id="viewer-controls-hud" class="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5 bg-white/90 backdrop-blur border border-[#d8e6ec] p-1.5 rounded-xl shadow-lg">
+          <button id="btn-zoom-in" class="p-2 rounded-lg hover:bg-[#e6f1f5]" title="Zoom +"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+          <button id="btn-zoom-out" class="p-2 rounded-lg hover:bg-[#e6f1f5]" title="Zoom -"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+          <button id="btn-reset-cam" class="p-2 rounded-lg hover:bg-[#e6f1f5]" title="Recentrer (65°)"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
         </div>
       </div>
 
@@ -207,48 +205,108 @@
               <option value="info">Point d’information</option>
             </select>
           </div>
-          <div id="insp-nav-wrap">
-            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Pièce cible</label>
-            <select id="insp-target" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></select>
-          </div>
-          <div id="insp-arrow-wrap" class="hidden space-y-1.5">
-            <div class="flex items-center justify-between">
-              <label class="text-[10px] font-semibold text-[#4a6a78]">Direction flèche (4 axes)</label>
-              <span id="insp-arrow-val" class="text-[10px] font-bold text-[#0d2a38]">0°</span>
+
+          <div id="insp-nav-wrap" class="space-y-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Pièce cible</label>
+              <select id="insp-target" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></select>
             </div>
-            <div class="grid grid-cols-4 gap-1">
-              <button type="button" data-arrow-axis="0" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↑</button>
-              <button type="button" data-arrow-axis="90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">→</button>
-              <button type="button" data-arrow-axis="180" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↓</button>
-              <button type="button" data-arrow-axis="-90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">←</button>
+            <div>
+              <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Libellé (auto = pièce cible)</label>
+              <input id="insp-label" type="text" readonly class="w-full px-2.5 py-1.5 rounded-lg bg-[#e6eff3] border border-[#d8e6ec] text-xs text-[#4a6a78]" />
             </div>
-            <input id="insp-arrow" type="range" min="-180" max="180" step="5" value="0" class="w-full accent-brand" />
-            <div class="grid grid-cols-4 gap-1">
-              <button type="button" data-arrow-step="-45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-45°</button>
-              <button type="button" data-arrow-step="-15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-15°</button>
-              <button type="button" data-arrow-step="15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+15°</button>
-              <button type="button" data-arrow-step="45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+45°</button>
+            <div class="space-y-1.5 pt-1">
+              <div class="flex items-center justify-between">
+                <label class="text-[10px] font-semibold text-[#4a6a78]">Direction flèche (4 axes)</label>
+                <span id="insp-arrow-val" class="text-[10px] font-bold text-[#0d2a38]">0°</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1">
+                <button type="button" data-arrow-axis="0" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↑</button>
+                <button type="button" data-arrow-axis="90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">→</button>
+                <button type="button" data-arrow-axis="180" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↓</button>
+                <button type="button" data-arrow-axis="-90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">←</button>
+              </div>
+              <input id="insp-arrow" type="range" min="-180" max="180" step="5" value="0" class="w-full accent-brand" />
+              <div class="grid grid-cols-4 gap-1">
+                <button type="button" data-arrow-step="-45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-45°</button>
+                <button type="button" data-arrow-step="-15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-15°</button>
+                <button type="button" data-arrow-step="15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+15°</button>
+                <button type="button" data-arrow-step="45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+45°</button>
+              </div>
             </div>
           </div>
-          <div>
-            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Libellé</label>
-            <input id="insp-label" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs" />
+
+          <div id="insp-info-wrap" class="hidden space-y-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Titre</label>
+              <input id="insp-title" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Description</label>
+              <textarea id="insp-desc" rows="2" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></textarea>
+            </div>
           </div>
-          <div id="insp-desc-wrap" class="hidden">
-            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Description</label>
-            <textarea id="insp-desc" rows="2" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></textarea>
-          </div>
+
           <div class="grid grid-cols-2 gap-1.5 pt-1">
-            <button id="btn-move-hs" class="py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-[11px] font-semibold">Déplacer</button>
-            <button id="btn-del-hs" class="py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 text-[11px] font-semibold">Supprimer</button>
+            <button id="btn-move-hs" class="py-1.5 px-2 rounded-lg bg-white hover:bg-[#e6eff3] border border-[#d8e6ec] text-[11px] font-medium flex items-center justify-center gap-1">
+              <i data-lucide="move" class="w-3 h-3"></i> Déplacer
+            </button>
+            <button id="btn-del-hs" class="py-1.5 px-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-600 hover:text-white border border-red-500/30 text-[11px] font-medium flex items-center justify-center gap-1">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Supprimer
+            </button>
           </div>
         </div>
 
         <div id="hotspots-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
-        <div class="p-3 border-t border-[#d8e6ec] bg-[#f4f8fa] text-[11px] text-[#4a6a78]">
-          <strong class="text-[#0d2a38]">Astuce :</strong> Glissez-déposez un hotspot ou appuyez sur <kbd class="px-1 bg-white border rounded">Suppr</kbd>.
+        <div class="p-3 border-t border-[#d8e6ec] bg-[#f4f8fa] text-[11px] text-[#4a6a78] leading-relaxed">
+          <strong class="text-[#0d2a38]">Astuce :</strong> Glissez-déposez un hotspot ou appuyez sur <kbd class="px-1 py-0.5 bg-white border border-[#d8e6ec] rounded text-[10px]">Suppr</kbd>.
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- MODALE CRÉATION HOTSPOT (reprise de exemple.html) -->
+  <div id="modal-hotspot" class="hidden fixed inset-0 z-50 bg-[#0d2a38]/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#d8e6ec] flex items-center justify-between">
+        <h3 id="modal-hotspot-title" class="font-bold text-base text-[#0d2a38]">Ajouter un hotspot</h3>
+        <button type="button" id="btn-close-hs-modal" class="text-[#4a6a78] hover:text-[#0d2a38]"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="form-hotspot" class="p-5 space-y-4">
+        <div id="hotspot-nav-fields" class="hidden space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-[#0d2a38] mb-1">Pièce cible *</label>
+            <select id="hs-target-scene" class="w-full px-3.5 py-2.5 rounded-xl bg-[#f4f8fa] border border-[#d8e6ec] text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#0d2a38] mb-1">Libellé (identique à la pièce cible)</label>
+            <input type="text" id="hs-nav-label" readonly class="w-full px-3.5 py-2.5 rounded-xl bg-[#e6eff3] border border-[#d8e6ec] text-sm text-[#4a6a78]" />
+          </div>
+          <div class="space-y-1">
+            <label class="block text-xs font-semibold text-[#0d2a38]">Orientation initiale de la flèche</label>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-modal-axis="0" class="modal-axis-btn py-1.5 rounded-lg bg-[#0d2a38] text-white border border-[#d8e6ec] text-xs font-semibold">↑ 0°</button>
+              <button type="button" data-modal-axis="90" class="modal-axis-btn py-1.5 rounded-lg bg-white text-[#0d2a38] border border-[#d8e6ec] text-xs font-semibold">→ 90°</button>
+              <button type="button" data-modal-axis="180" class="modal-axis-btn py-1.5 rounded-lg bg-white text-[#0d2a38] border border-[#d8e6ec] text-xs font-semibold">↓ 180°</button>
+              <button type="button" data-modal-axis="-90" class="modal-axis-btn py-1.5 rounded-lg bg-white text-[#0d2a38] border border-[#d8e6ec] text-xs font-semibold">← -90°</button>
+            </div>
+          </div>
+        </div>
+        <div id="hotspot-info-fields" class="hidden space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-[#0d2a38] mb-1">Titre *</label>
+            <input type="text" id="hs-info-title" class="w-full px-3.5 py-2.5 rounded-xl bg-[#f4f8fa] border border-[#d8e6ec] text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#0d2a38] mb-1">Description</label>
+            <textarea id="hs-info-desc" rows="2" class="w-full px-3.5 py-2.5 rounded-xl bg-[#f4f8fa] border border-[#d8e6ec] text-sm"></textarea>
+          </div>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" id="btn-cancel-hs-modal" class="px-4 py-2 rounded-xl bg-[#f0f5f7] text-[#0d2a38] text-xs font-medium border border-[#d8e6ec]">Annuler</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-semibold">Placer le point</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -269,7 +327,7 @@
   <div id="modal-property" class="hidden fixed inset-0 bg-[#0d2a38]/55 grid place-items-center z-50 p-4">
     <form id="form-property" class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-md p-5 space-y-3 shadow-2xl">
       <h2 class="font-bold text-base">Nouveau bien</h2>
-      <input id="prop-title" required placeholder="Titre (ex: appt t3)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      <input id="prop-title" required placeholder="Titre (ex: Villa vue mer)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
       <div class="grid grid-cols-2 gap-2">
         <input id="prop-price" type="number" placeholder="Prix (€)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
         <input id="prop-area" type="number" placeholder="Surface (m²)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
@@ -284,17 +342,20 @@
   </div>
 
   <!-- MODALE INFO VISITEUR -->
-  <div id="modal-info" class="hidden fixed inset-0 bg-[#0d2a38]/50 grid place-items-center z-50 p-4">
+  <div id="modal-info" class="hidden fixed inset-0 bg-[#0d2a38]/50 backdrop-blur-sm grid place-items-center z-50 p-4">
     <div class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-2">
-      <div class="flex items-center justify-between">
-        <h3 id="info-title" class="font-bold text-base"></h3>
-        <button id="btn-close-info" class="text-xs font-bold text-[#4a6a78]">×</button>
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[#e6f1f5] text-[#0d2a38] flex items-center justify-center shrink-0"><i data-lucide="info" class="w-4 h-4 text-[#5da2b5]"></i></div>
+          <h3 id="info-title" class="font-bold text-base text-[#0d2a38]"></h3>
+        </div>
+        <button id="btn-close-info" class="text-[#4a6a78] hover:text-[#0d2a38]"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <p id="info-desc" class="text-sm text-[#4a6a78] leading-relaxed"></p>
     </div>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast-container" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] pointer-events-none flex flex-col items-center"></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>
