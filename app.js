@@ -37,13 +37,22 @@ function icons() {
   if (window.lucide) window.lucide.createIcons();
 }
 
+function normalizeAngle(deg) {
+  let a = ((Number(deg) || 0) % 360 + 360) % 360;
+  if (a > 180) a -= 360;
+  return Math.round(a);
+}
+
 function normalizeScenes(raw) {
   return (Array.isArray(raw) ? raw : []).map((s, i) => ({
     id: s.id || crypto.randomUUID(),
     name: s.name || `Pièce ${i + 1}`,
     url: s.url,
     isStart: Boolean(s.isStart || i === 0),
-    hotspots: Array.isArray(s.hotspots) ? s.hotspots : []
+    hotspots: (Array.isArray(s.hotspots) ? s.hotspots : []).map((h) => ({
+      ...h,
+      arrowYaw: normalizeAngle(h.arrowYaw ?? 0)
+    }))
   }));
 }
 
@@ -222,13 +231,17 @@ function renderHotspots() {
     if (p.z > 1) return;
     const x = (p.x * 0.5 + 0.5) * w;
     const y = (-p.y * 0.5 + 0.5) * h;
+    const angle = normalizeAngle(hs.arrowYaw ?? 0);
+    const glyph = hs.type === 'nav'
+      ? `<span style="display:inline-block;transform:rotate(${angle}deg);line-height:1;">↑</span>`
+      : 'i';
 
     const pin = document.createElement('div');
     pin.className = `hs-pin ${hs.type} ${hs.id === selectedHsId ? 'selected' : ''}`;
     pin.style.left = `${x}px`;
     pin.style.top = `${y}px`;
     pin.innerHTML = `
-      <div class="hs-circle">${hs.type === 'nav' ? '↑' : 'i'}</div>
+      <div class="hs-circle">${glyph}</div>
       <div class="hs-label">${esc(hs.label || (hs.type === 'nav' ? 'Pièce' : 'Info'))}</div>
     `;
 
@@ -265,6 +278,7 @@ function createHotspotAt(yp, type) {
     type,
     yaw: yp.yaw,
     pitch: yp.pitch,
+    arrowYaw: 0,
     label: type === 'nav' ? `Vers ${next?.name || 'Pièce'}` : 'Point info',
     targetSceneId: next?.id || '',
     description: ''
@@ -276,19 +290,34 @@ function createHotspotAt(yp, type) {
   renderScenesSidebar();
 }
 
+function syncArrowUi(angle) {
+  const norm = normalizeAngle(angle);
+  $('insp-arrow').value = String(norm);
+  setText('insp-arrow-val', `${norm}°`);
+  document.querySelectorAll('.arrow-axis-btn').forEach((btn) => {
+    const active = Number(btn.dataset.arrowAxis) === norm;
+    btn.classList.toggle('bg-[#0d2a38]', active);
+    btn.classList.toggle('text-white', active);
+    btn.classList.toggle('bg-white', !active);
+  });
+}
+
 function syncInspector() {
   const sc = currentProp?.scenes?.[currentSceneIdx];
   const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
   if (!hs || visitorMode || !user) { $('inspector').classList.add('hidden'); return; }
   $('inspector').classList.remove('hidden');
+  const isNav = hs.type === 'nav';
   $('insp-type').value = hs.type;
   $('insp-label').value = hs.label || '';
   $('insp-desc').value = hs.description || '';
-  $('insp-nav-wrap').classList.toggle('hidden', hs.type !== 'nav');
-  $('insp-desc-wrap').classList.toggle('hidden', hs.type !== 'info');
+  $('insp-nav-wrap').classList.toggle('hidden', !isNav);
+  $('insp-arrow-wrap').classList.toggle('hidden', !isNav);
+  $('insp-desc-wrap').classList.toggle('hidden', isNav);
   const sel = $('insp-target');
   sel.innerHTML = currentProp.scenes.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   sel.value = hs.targetSceneId || '';
+  syncArrowUi(hs.arrowYaw ?? 0);
 }
 
 function renderHotspotsList() {
@@ -376,15 +405,15 @@ function setVisitorMode(enabled) {
   setTool('pan');
   syncInspector();
 
-  $('studio-view').classList.toggle('visitor-compact', visitorMode);
-if (renderer && camera) {
-  const host = $('viewer-canvas-container');
-  requestAnimationFrame(() => {
-    camera.aspect = host.clientWidth / host.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(host.clientWidth, host.clientHeight);
-  });
-}
+  $('studio-view').classList.toggle('visitor-2-1', visitorMode);
+  if (renderer && camera) {
+    const host = $('viewer-canvas-container');
+    requestAnimationFrame(() => {
+      camera.aspect = host.clientWidth / host.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(host.clientWidth, host.clientHeight);
+    });
+  }
 }
 
 function setTool(next) {
@@ -414,6 +443,7 @@ async function openStudio(id, forceVisitor = false) {
 // Événements UI
 $('btn-back-dashboard').onclick = () => {
   if (raf) cancelAnimationFrame(raf);
+  $('studio-view').classList.remove('visitor-2-1');
   $('studio-view').classList.add('hidden');
   $('studio-view').classList.remove('flex');
   $('dashboard-view').classList.remove('hidden');
@@ -449,9 +479,31 @@ $('btn-del-hs').onclick = () => {
     hs.targetSceneId = $('insp-target').value;
     hs.label = $('insp-label').value;
     hs.description = $('insp-desc').value;
-    $('insp-nav-wrap').classList.toggle('hidden', hs.type !== 'nav');
-    $('insp-desc-wrap').classList.toggle('hidden', hs.type !== 'info');
+    const isNav = hs.type === 'nav';
+    $('insp-nav-wrap').classList.toggle('hidden', !isNav);
+    $('insp-arrow-wrap').classList.toggle('hidden', !isNav);
+    $('insp-desc-wrap').classList.toggle('hidden', isNav);
     renderHotspotsList();
+  };
+});
+
+function setSelectedArrowAngle(deg) {
+  if (!user || visitorMode) return;
+  const sc = currentProp.scenes[currentSceneIdx];
+  const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
+  if (!hs) return;
+  hs.arrowYaw = normalizeAngle(deg);
+  syncArrowUi(hs.arrowYaw);
+}
+
+$('insp-arrow').oninput = () => setSelectedArrowAngle($('insp-arrow').value);
+document.querySelectorAll('[data-arrow-axis]').forEach((b) => (b.onclick = () => setSelectedArrowAngle(Number(b.dataset.arrowAxis))));
+document.querySelectorAll('[data-arrow-step]').forEach((b) => {
+  b.onclick = () => {
+    const sc = currentProp.scenes[currentSceneIdx];
+    const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
+    if (!hs) return;
+    setSelectedArrowAngle((hs.arrowYaw ?? 0) + Number(b.dataset.arrowStep));
   };
 });
 
