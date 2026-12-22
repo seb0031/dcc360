@@ -16,7 +16,7 @@ let currentSceneIdx = 0;
 let editorTool = 'pan';
 let visitorMode = false;
 
-// États Hotspots (fidèles à exemple.html)
+// États Hotspots
 let pendingHotspotCoords = null;
 let pendingModalArrowYaw = 0;
 let selectedHotspotId = null;
@@ -75,7 +75,6 @@ function normalizeScenes(raw) {
       arrowYaw: normalizeAngle(h.arrowYaw ?? 0)
     }))
   }));
-  // Aligne le libellé des flèches sur le nom de la pièce cible
   list.forEach((s) => {
     s.hotspots.forEach((h) => {
       if (h.type === 'nav' && h.targetSceneId) {
@@ -142,7 +141,7 @@ function renderDashboard() {
 }
 
 // ==========================================
-// THREE.JS VIEWER (logique exemple.html)
+// THREE.JS VIEWER
 // ==========================================
 function initThreeJS() {
   const container = $('viewer-canvas-container');
@@ -224,8 +223,11 @@ window.addEventListener('pointerup', (e) => {
   if (!isPointerDown) return;
   isPointerDown = false;
 
+  // Vérifie que le clic est bien sur le canvas 3D
+  const clickedCanvas = renderer3D && e.target === renderer3D.domElement;
+
   // Clic en mode Repositionnement
-  if (!didDrag && canEdit() && isRepositioningHotspot && selectedHotspotId) {
+  if (!didDrag && clickedCanvas && canEdit() && isRepositioningHotspot && selectedHotspotId) {
     const coords = getSphericalCoordsFromClient(e.clientX, e.clientY);
     const hs = getActiveScene()?.hotspots.find((h) => h.id === selectedHotspotId);
     if (coords && hs) { hs.yaw = coords.yaw; hs.pitch = coords.pitch; showToast('Position mise à jour'); }
@@ -234,7 +236,7 @@ window.addEventListener('pointerup', (e) => {
   }
 
   // Clic en mode Placement (+ Flèche / + Info)
-  if (!didDrag && canEdit() && (editorTool === 'nav' || editorTool === 'info')) {
+  if (!didDrag && clickedCanvas && canEdit() && (editorTool === 'nav' || editorTool === 'info')) {
     const coords = getSphericalCoordsFromClient(e.clientX, e.clientY);
     if (coords) openCreateHotspotModal(coords.yaw, coords.pitch);
   }
@@ -295,7 +297,7 @@ function animate3D() {
 }
 
 // ==========================================
-// HOTSPOTS (cache DOM + 4 axes + libellé auto)
+// HOTSPOTS (SVG flèche + cache DOM + 4 axes)
 // ==========================================
 function updateProjectedHotspots() {
   const layer = $('hotspots-layer');
@@ -320,7 +322,7 @@ function updateProjectedHotspots() {
       el.dataset.hstype = hs.type;
       el.className = 'hotspot-pin flex flex-col items-center gap-1';
       el.innerHTML = hs.type === 'nav'
-        ? `<div class="hotspot-icon w-10 h-10 rounded-full bg-emerald-500/90 text-white border-2 border-white shadow-xl flex items-center justify-center hotspot-pulse"><span class="hs-arrow-glyph inline-block leading-none font-bold text-base" style="transform:rotate(${angle}deg)">↑</span></div><span class="hotspot-label px-2.5 py-0.5 rounded-full bg-[#0d2a38]/85 text-white text-[11px] font-medium whitespace-nowrap">${esc(labelText)}</span>`
+        ? `<div class="hotspot-icon w-11 h-11 rounded-full bg-emerald-500 text-white border-2 border-white shadow-xl flex items-center justify-center hotspot-pulse"><svg class="hs-arrow-glyph w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${angle}deg)"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg></div><span class="hotspot-label px-2.5 py-0.5 rounded-full bg-[#0d2a38]/85 text-white text-[11px] font-medium whitespace-nowrap">${esc(labelText)}</span>`
         : `<div class="hotspot-icon w-9 h-9 rounded-full bg-sky-500/90 text-white border-2 border-white shadow-xl flex items-center justify-center font-bold">i</div><span class="hotspot-label px-2.5 py-0.5 rounded-full bg-[#0d2a38]/85 text-sky-200 text-[11px] font-medium whitespace-nowrap">${esc(labelText)}</span>`;
 
       el.onpointerdown = (e) => {
@@ -599,7 +601,6 @@ function renderScenesSidebar() {
     const name = prompt('Nom de la pièce :', scene.name);
     if (name?.trim()) {
       scene.name = name.trim();
-      // Met à jour automatiquement les flèches pointant vers cette pièce
       currentProp.scenes.forEach((s) => {
         s.hotspots.forEach((h) => {
           if (h.type === 'nav' && h.targetSceneId === scene.id) h.label = scene.name;
