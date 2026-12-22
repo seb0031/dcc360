@@ -33,12 +33,14 @@
     ::-webkit-scrollbar-thumb { background: #bdd2dc; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #5da2b5; }
 
-    /* Styles Hotspots repris de exemple.html */
+    /* Styles Hotspots */
     .hotspot-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease; z-index: 20; user-select: none; }
     .hotspot-pin:hover { transform: translate(-50%, -50%) scale(1.15); z-index: 30; }
     .hotspot-pin.selected { z-index: 40; transform: translate(-50%, -50%) scale(1.18); }
     .hotspot-pin.selected .hotspot-icon { box-shadow: 0 0 0 4px var(--brand-color), 0 0 24px rgba(245, 147, 0, 0.65); }
     .hotspot-pin.dragging { cursor: grabbing !important; z-index: 50; transition: none !important; }
+    .hotspot-icon { position: relative; }
+    #hotspots-layer svg { pointer-events: none; }
     @keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.8; } 100% { transform: scale(1.9); opacity: 0; } }
     .hotspot-pulse::before { content: ''; position: absolute; inset: -4px; border-radius: 9999px; border: 2px solid currentColor; animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; pointer-events: none; }
 
@@ -265,7 +267,7 @@
     </div>
   </div>
 
-  <!-- MODALE CRÉATION HOTSPOT (reprise de exemple.html) -->
+  <!-- MODALE CRÉATION HOTSPOT -->
   <div id="modal-hotspot" class="hidden fixed inset-0 z-50 bg-[#0d2a38]/55 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
       <div class="px-5 py-4 border-b border-[#d8e6ec] flex items-center justify-between">
