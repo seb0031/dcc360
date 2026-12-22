@@ -55,11 +55,10 @@
       font-size: 12px; font-weight: 600; z-index: 100; opacity: 0; pointer-events: none; transition: .2s;
     }
     .toast.show { opacity: 1; }
-    #studio-view.visitor-compact {
+    #studio-view.visitor-2-1 {
       flex: 0 1 auto !important;
-      width: min(1160px, 94vw) !important;
+      width: min(1160px, 94vw, 164vh) !important;
       aspect-ratio: 2 / 1 !important;
-      max-height: 82vh !important;
       margin: auto !important;
       border-radius: 20px !important;
       border: 1px solid #d8e6ec !important;
@@ -211,6 +210,25 @@
           <div id="insp-nav-wrap">
             <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Pièce cible</label>
             <select id="insp-target" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></select>
+          </div>
+          <div id="insp-arrow-wrap" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label class="text-[10px] font-semibold text-[#4a6a78]">Direction flèche (4 axes)</label>
+              <span id="insp-arrow-val" class="text-[10px] font-bold text-[#0d2a38]">0°</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-arrow-axis="0" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↑</button>
+              <button type="button" data-arrow-axis="90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">→</button>
+              <button type="button" data-arrow-axis="180" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">↓</button>
+              <button type="button" data-arrow-axis="-90" class="arrow-axis-btn py-1 rounded bg-white border border-[#d8e6ec] text-[11px] font-semibold">←</button>
+            </div>
+            <input id="insp-arrow" type="range" min="-180" max="180" step="5" value="0" class="w-full accent-brand" />
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-arrow-step="-45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-45°</button>
+              <button type="button" data-arrow-step="-15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">-15°</button>
+              <button type="button" data-arrow-step="15" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+15°</button>
+              <button type="button" data-arrow-step="45" class="py-1 rounded bg-white border border-[#d8e6ec] text-[10px] font-semibold">+45°</button>
+            </div>
           </div>
           <div>
             <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Libellé</label>
