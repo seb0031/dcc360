@@ -1,10 +1,272 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102f3a"><title>DCC Immobilier 360°</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"></head>
-<body><header class="topbar"><a class="brand" href="#"><span class="brand-mark">DCC</span><span>IMMOBILIER <small>VISITES 360°</small></span></a><nav><a href="#visites">Les visites</a><a href="#agence">L’agence</a></nav><button id="adminOpen" class="btn btn-outline">Espace administrateur</button></header>
-<main><section class="hero"><div class="hero-copy"><span class="eyebrow">DÉCOUVREZ VOTRE FUTUR BIEN</span><h1>Visitez.<br><em>Ressentez.</em><br>Projetez-vous.</h1><p>Explorez nos biens immobiliers en immersion, où que vous soyez, grâce à la visite virtuelle à 360°.</p><a class="btn btn-primary" href="#visites">Découvrir les visites <span>↗</span></a></div><div class="hero-visual"><div class="hero-photo"><div class="photo-tag">VISITE IMMERSIVE 360°</div><div class="photo-caption"><b>Votre prochain coup de cœur</b><span>À La Réunion</span></div></div><div class="round-stamp">DCC<br><small>360°</small></div></div></section>
-<section id="visites" class="section"><div class="section-head"><div><span class="eyebrow">SÉLECTION DCC IMMOBILIER</span><h2>Nos visites virtuelles</h2><p>Parcourez les biens disponibles et découvrez chaque espace à votre rythme.</p></div><span id="listingCount" class="count">0 visite</span></div><div id="propertyGrid" class="property-grid"><div class="empty-state">Les visites virtuelles seront affichées ici.</div></div></section>
-<section id="agence" class="agency-band"><div><span class="eyebrow">DCC IMMOBILIER</span><h2>Un projet immobilier<br>à La Réunion ?</h2></div><div><p>Notre équipe vous accompagne dans votre projet de vente ou d’acquisition avec une connaissance du marché local et un suivi personnalisé.</p><a class="text-link" href="mailto:s.medal@dccimmobilier.re">Contacter l’agence ↗</a></div></section></main>
-<footer><span>© <span id="year"></span> DCC Immobilier</span><span>La Réunion · Visites virtuelles 360°</span></footer>
-<div id="adminModal" class="modal hidden"><div class="modal-card admin-card"><button class="close" data-close="adminModal">×</button><div id="loginView"><span class="eyebrow">ESPACE SÉCURISÉ</span><h2>Administration</h2><p>Connectez-vous pour gérer vos visites virtuelles.</p><form id="loginForm"><label>Adresse e-mail<input id="loginEmail" type="email" autocomplete="username" required placeholder="vous@agence.re"></label><label>Mot de passe<input id="loginPassword" type="password" autocomplete="current-password" required></label><button class="btn btn-primary full">Se connecter</button><p id="loginError" class="error"></p></form></div><div id="dashboardView" class="hidden"><div class="dash-head"><div><span class="eyebrow">ESPACE DCC 360°</span><h2>Mes visites</h2></div><button id="logout" class="btn btn-outline">Déconnexion</button></div><button id="newProperty" class="btn btn-primary">＋ Créer un bien</button><div id="adminList" class="admin-list"></div><div id="editor" class="editor hidden"><h3 id="editorTitle">Nouveau bien</h3><form id="propertyForm"><input id="propertyId" type="hidden"><div class="form-grid"><label>Titre du bien<input id="pTitle" required placeholder="Villa avec vue mer"></label><label>Prix (€)<input id="pPrice" type="number" min="0" placeholder="450000"></label><label>Commune<input id="pCity" required placeholder="Saint-Leu"></label><label>Surface (m²)<input id="pArea" type="number" min="0" placeholder="120"></label></div><label>Description<textarea id="pDescription" rows="3" placeholder="Présentez le bien..."></textarea></label><div class="upload-head"><h4>Photos panoramiques 360°</h4><label class="btn btn-outline upload-btn">＋ Ajouter des panoramas<input id="panoramaFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div><p class="hint">Importez des panoramas équirectangulaires (format 2:1) exportés depuis votre Ricoh THETA. Les images seront stockées en ligne.</p><div id="sceneList" class="scene-list"></div><div class="editor-actions"><button type="button" id="cancelEdit" class="btn btn-outline">Annuler</button><button class="btn btn-primary">Enregistrer le bien</button></div><p id="saveMessage" class="hint"></p></form></div></div></div></div>
-<div id="tourModal" class="tour-modal hidden"><div class="tour-top"><div><b id="tourTitle">Visite virtuelle</b><span id="tourSubtitle"></span></div><button class="tour-close" id="closeTour">×</button></div><div id="viewer" class="viewer"><div id="viewerLoading">Chargement de la visite…</div></div><div class="tour-bottom"><div id="sceneButtons" class="scene-buttons"></div><button id="shareTour" class="btn btn-light">Partager la visite ↗</button></div><div id="tourInfo" class="tour-info hidden"></div></div>
-<div id="toast" class="toast"></div><script type="module" src="app.js"></script></body></html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DCC Immobilier — Studio 360°</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: '#f59300',
+            'brand-hover': '#db8300',
+            petrol: '#0d2a38',
+            coastal: '#5da2b5'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Inter', sans-serif; background: #f4f8fa; color: #0d2a38; }
+    #viewer-canvas-container canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; }
+    #viewer-canvas-container canvas:active { cursor: grabbing; }
+    #viewer-canvas-container.placing canvas { cursor: crosshair !important; }
+    .hs-pin {
+      position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      cursor: grab; user-select: none; z-index: 20;
+    }
+    .hs-pin:active { cursor: grabbing; }
+    .hs-circle {
+      width: 44px; height: 44px; border-radius: 9999px; color: #fff;
+      display: grid; place-items: center; border: 3px solid #fff;
+      box-shadow: 0 10px 24px rgba(13, 42, 56, .32);
+    }
+    .hs-pin.nav .hs-circle { background: #10b981; }
+    .hs-pin.info .hs-circle { background: #0ea5e9; }
+    .hs-pin.selected .hs-circle { box-shadow: 0 0 0 4px #f59300, 0 10px 24px rgba(13, 42, 56, .4); }
+    .hs-label {
+      background: rgba(13, 42, 56, .92); color: #fff; font-size: 11px; font-weight: 600;
+      padding: 3px 10px; border-radius: 9999px; white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
+    }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #0d2a38; color: #fff; padding: 10px 16px; border-radius: 12px;
+      font-size: 12px; font-weight: 600; z-index: 100; opacity: 0; pointer-events: none; transition: .2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col overflow-hidden bg-[#f4f8fa] text-[#0d2a38] select-none">
+
+  <!-- DASHBOARD / LISTE DES BIENS -->
+  <div id="dashboard-view" class="flex-1 flex flex-col min-h-0">
+    <header class="h-16 bg-white border-b border-[#d8e6ec] px-5 flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-[#0d2a38] text-white font-extrabold text-xs flex items-center justify-center">DCC</div>
+        <div>
+          <div class="text-sm font-bold uppercase tracking-wider">DCC Immobilier</div>
+          <div class="text-[11px] text-[#5da2b5] font-medium">Studio Visites Virtuelles 360°</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="auth-status" class="hidden sm:inline text-xs text-[#4a6a78] mr-1"></span>
+        <button id="btn-open-login" class="px-3 py-2 rounded-xl border border-[#d8e6ec] bg-[#f0f5f7] text-xs font-semibold">Connexion Admin</button>
+        <button id="btn-logout" class="hidden px-3 py-2 rounded-xl border border-[#d8e6ec] bg-white text-xs font-semibold">Déconnexion</button>
+        <button id="btn-new-property" class="hidden px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="plus" class="w-4 h-4"></i> Nouveau bien
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto p-5 sm:p-8">
+      <div class="max-w-7xl mx-auto">
+        <div class="flex items-end justify-between mb-6">
+          <div>
+            <h1 class="text-2xl font-bold">Biens & visites 360°</h1>
+            <p class="text-sm text-[#4a6a78]">Ouvrez un bien dans le studio pour placer vos flèches et points info.</p>
+          </div>
+          <span id="prop-count" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white border border-[#d8e6ec]">0 bien</span>
+        </div>
+        <div id="properties-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- STUDIO 360° (3 COLONNES) -->
+  <div id="studio-view" class="hidden flex-1 flex-col min-h-0">
+    <header class="h-14 bg-white border-b border-[#d8e6ec] px-3 sm:px-5 flex items-center justify-between shrink-0 z-30">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="btn-back-dashboard" class="px-3 py-1.5 rounded-lg bg-[#f0f5f7] hover:bg-[#e6eff3] border border-[#d8e6ec] text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i> Biens
+        </button>
+        <div class="min-w-0">
+          <div id="studio-title" class="text-sm font-bold truncate">Bien</div>
+          <div id="studio-scene-label" class="text-[11px] text-[#5da2b5] font-medium truncate">Scène</div>
+        </div>
+      </div>
+
+      <div id="editor-tools" class="flex items-center gap-1 bg-[#f4f8fa] p-1 rounded-xl border border-[#d8e6ec]">
+        <button data-tool="pan" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-[#0d2a38] text-white">
+          <i data-lucide="move" class="w-3.5 h-3.5"></i> Explorer
+        </button>
+        <button data-tool="nav" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-[#4a6a78]">
+          <i data-lucide="arrow-up-circle" class="w-3.5 h-3.5 text-emerald-600"></i> + Flèche
+        </button>
+        <button data-tool="info" class="tool-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-[#4a6a78]">
+          <i data-lucide="info" class="w-3.5 h-3.5 text-sky-600"></i> + Info
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-save-studio" class="px-3 py-1.5 rounded-lg border border-[#d8e6ec] bg-white hover:bg-[#f0f5f7] text-xs font-semibold">Enregistrer</button>
+        <button id="btn-share-tour" class="px-3 py-1.5 rounded-lg border border-[#d8e6ec] bg-[#f0f5f7] text-xs font-semibold hidden sm:flex items-center gap-1.5">
+          <i data-lucide="share-2" class="w-3.5 h-3.5 text-[#5da2b5]"></i> Partager
+        </button>
+        <button id="btn-toggle-visitor" class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="eye" class="w-3.5 h-3.5"></i> Mode Visiteur
+        </button>
+      </div>
+    </header>
+
+    <div class="flex-1 flex min-h-0 relative overflow-hidden">
+      <!-- Gauche : Pièces & scènes -->
+      <aside id="sidebar-left" class="w-64 bg-white border-r border-[#d8e6ec] flex flex-col shrink-0 z-20">
+        <div class="p-3.5 border-b border-[#d8e6ec] flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-[#4a6a78]">Pièces & scènes</span>
+          <span id="scene-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#e6f1f5]">0</span>
+        </div>
+        <div class="p-3 border-b border-[#d8e6ec]">
+          <label class="flex flex-col items-center justify-center p-3 border-2 border-dashed border-[#bdd2dc] hover:border-brand rounded-xl bg-[#f4f8fa] cursor-pointer text-center">
+            <i data-lucide="image-plus" class="w-5 h-5 text-[#5da2b5] mb-1"></i>
+            <span class="text-xs font-semibold">Importer photo 360°</span>
+            <span class="text-[10px] text-[#4a6a78]">JPG/PNG équirectangulaire</span>
+            <input id="input-upload-scenes" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
+          </label>
+        </div>
+        <div id="scenes-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
+      </aside>
+
+      <!-- Centre : Viewer 360° -->
+      <div class="flex-1 relative bg-[#0d2a38] overflow-hidden">
+        <div id="viewer-canvas-container" class="w-full h-full"></div>
+        <div id="hotspots-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+        <div id="placement-banner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-white/95 border border-brand px-4 py-2 rounded-full shadow-xl flex items-center gap-2 text-xs font-semibold">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="placement-text">Cliquez pour placer une flèche</span>
+          <button id="btn-cancel-placement" class="ml-2 text-[#5da2b5] underline">Annuler</button>
+        </div>
+
+        <div id="visitor-hud" class="hidden absolute top-4 left-4 right-4 z-30 flex items-start justify-between pointer-events-none">
+          <div class="pointer-events-auto bg-white/95 backdrop-blur border border-[#d8e6ec] rounded-2xl px-4 py-2.5 shadow-xl">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#0d2a38] text-white">DCC Immobilier</span>
+              <span id="visitor-price" class="text-sm font-bold text-brand"></span>
+            </div>
+            <div id="visitor-title" class="text-sm font-bold mt-1"></div>
+            <div id="visitor-meta" class="text-[11px] text-[#4a6a78]"></div>
+          </div>
+          <button id="btn-exit-visitor" class="pointer-events-auto px-3.5 py-2 rounded-xl bg-[#0d2a38] text-white text-xs font-semibold shadow-lg">Éditeur</button>
+        </div>
+
+        <div id="visitor-thumbs" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[92vw] bg-white/95 border border-[#d8e6ec] rounded-2xl p-2 shadow-2xl flex gap-2 overflow-x-auto"></div>
+
+        <div class="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5 bg-white/90 border border-[#d8e6ec] p-1.5 rounded-xl shadow-lg">
+          <button id="btn-zoom-in" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+          <button id="btn-zoom-out" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+          <button id="btn-reset-cam" class="p-2 rounded-lg hover:bg-[#e6f1f5]"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+
+      <!-- Droite : Hotspots & Inspecteur -->
+      <aside id="sidebar-right" class="w-72 bg-white border-l border-[#d8e6ec] flex flex-col shrink-0 z-20">
+        <div class="p-3.5 border-b border-[#d8e6ec] flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-[#4a6a78]">Hotspots</span>
+          <span id="hotspot-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#e6f1f5]">0</span>
+        </div>
+
+        <div id="inspector" class="hidden p-3.5 border-b border-[#d8e6ec] bg-[#f4f8fa] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase">Inspecteur</span>
+            <button id="btn-close-insp" class="text-[11px] text-[#5da2b5] hover:underline">Fermer</button>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Type</label>
+            <select id="insp-type" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs">
+              <option value="nav">Flèche navigation</option>
+              <option value="info">Point d’information</option>
+            </select>
+          </div>
+          <div id="insp-nav-wrap">
+            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Pièce cible</label>
+            <select id="insp-target" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Libellé</label>
+            <input id="insp-label" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs" />
+          </div>
+          <div id="insp-desc-wrap" class="hidden">
+            <label class="block text-[10px] font-semibold text-[#4a6a78] mb-1">Description</label>
+            <textarea id="insp-desc" rows="2" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-xs"></textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 pt-1">
+            <button id="btn-move-hs" class="py-1.5 rounded-lg bg-white border border-[#d8e6ec] text-[11px] font-semibold">Déplacer</button>
+            <button id="btn-del-hs" class="py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 text-[11px] font-semibold">Supprimer</button>
+          </div>
+        </div>
+
+        <div id="hotspots-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
+        <div class="p-3 border-t border-[#d8e6ec] bg-[#f4f8fa] text-[11px] text-[#4a6a78]">
+          <strong class="text-[#0d2a38]">Astuce :</strong> Glissez-déposez un hotspot ou appuyez sur <kbd class="px-1 bg-white border rounded">Suppr</kbd>.
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- MODALE LOGIN -->
+  <div id="modal-login" class="hidden fixed inset-0 bg-[#0d2a38]/55 grid place-items-center z-50 p-4">
+    <form id="form-login" class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl">
+      <h2 class="font-bold text-base">Connexion Admin</h2>
+      <input id="login-email" type="email" required placeholder="email" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      <input id="login-password" type="password" required placeholder="mot de passe" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="btn-cancel-login" class="px-3.5 py-2 rounded-xl bg-[#f0f5f7] text-xs font-semibold">Annuler</button>
+        <button class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Connexion</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODALE NOUVEAU BIEN -->
+  <div id="modal-property" class="hidden fixed inset-0 bg-[#0d2a38]/55 grid place-items-center z-50 p-4">
+    <form id="form-property" class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-md p-5 space-y-3 shadow-2xl">
+      <h2 class="font-bold text-base">Nouveau bien</h2>
+      <input id="prop-title" required placeholder="Titre (ex: appt t3)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="prop-price" type="number" placeholder="Prix (€)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+        <input id="prop-area" type="number" placeholder="Surface (m²)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      </div>
+      <input id="prop-city" required placeholder="Commune (ex: Saint-Leu)" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm" />
+      <textarea id="prop-desc" rows="2" placeholder="Description" class="w-full px-3 py-2 rounded-xl border border-[#d8e6ec] text-sm"></textarea>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="btn-cancel-prop" class="px-3.5 py-2 rounded-xl bg-[#f0f5f7] text-xs font-semibold">Annuler</button>
+        <button class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Créer</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODALE INFO VISITEUR -->
+  <div id="modal-info" class="hidden fixed inset-0 bg-[#0d2a38]/50 grid place-items-center z-50 p-4">
+    <div class="bg-white border border-[#d8e6ec] rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-2">
+      <div class="flex items-center justify-between">
+        <h3 id="info-title" class="font-bold text-base"></h3>
+        <button id="btn-close-info" class="text-xs font-bold text-[#4a6a78]">×</button>
+      </div>
+      <p id="info-desc" class="text-sm text-[#4a6a78] leading-relaxed"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
