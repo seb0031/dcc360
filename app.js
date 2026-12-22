@@ -19,7 +19,6 @@ let tool = 'pan';
 let visitorMode = false;
 let selectedHsId = null;
 let draggingHsId = null;
-let pendingCoords = null;
 
 // Three.js (r128 global)
 const THREE = window.THREE;
@@ -28,6 +27,7 @@ let lon = 0, lat = 0, isDown = false, moved = false, px = 0, py = 0;
 
 function toast(msg) {
   const el = $('toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   setTimeout(() => el.classList.remove('show'), 2600);
@@ -56,7 +56,7 @@ async function loadProperties() {
 
 function renderDashboard() {
   const visible = user ? properties : properties.filter((p) => p.published);
-  $('prop-count').textContent = `${visible.length} bien${visible.length > 1 ? 's' : ''}`;
+  setText('prop-count', `${visible.length} bien${visible.length > 1 ? 's' : ''}`);
   $('properties-grid').innerHTML = visible.length
     ? visible.map((p) => `
       <article class="bg-white border border-[#d8e6ec] rounded-2xl overflow-hidden shadow-sm flex flex-col">
@@ -145,7 +145,6 @@ function initViewer() {
     if (!moved && !visitorMode && user && (tool === 'nav' || tool === 'info')) {
       const yp = raycast(e);
       if (!yp) return;
-      pendingCoords = yp;
       createHotspotAt(yp, tool);
       setTool('pan');
     }
@@ -197,7 +196,7 @@ function loadScene(idx) {
   currentSceneIdx = Math.max(0, Math.min(idx, currentProp.scenes.length - 1));
   const sc = currentProp.scenes[currentSceneIdx];
   if (!sc) return;
-  $('studio-scene-label').textContent = sc.name;
+  setText('studio-scene-label', sc.name);
   selectedHsId = null;
   syncInspector();
   new THREE.TextureLoader().load(sc.url, (tex) => {
@@ -235,10 +234,11 @@ function renderHotspots() {
 
     pin.onpointerdown = (e) => {
       e.stopPropagation();
+      if (visitorMode || !user) return;
       selectedHsId = hs.id;
       syncInspector();
       renderHotspotsList();
-      if (!visitorMode && user) draggingHsId = hs.id;
+      draggingHsId = hs.id;
     };
 
     pin.onclick = (e) => {
@@ -248,8 +248,8 @@ function renderHotspots() {
         const idx = currentProp.scenes.findIndex((s) => s.id === hs.targetSceneId);
         if (idx >= 0) loadScene(idx);
       } else if (hs.type === 'info') {
-        $('info-title').textContent = hs.label || 'Information';
-        $('info-desc').textContent = hs.description || '';
+        setText('info-title', hs.label || 'Information');
+        setText('info-desc', hs.description || '');
         $('modal-info').classList.remove('hidden');
       }
     };
@@ -294,7 +294,7 @@ function syncInspector() {
 function renderHotspotsList() {
   const sc = currentProp?.scenes?.[currentSceneIdx];
   const list = sc?.hotspots || [];
-  $('hotspot-count').textContent = String(list.length);
+  setText('hotspot-count', String(list.length));
   $('hotspots-list').innerHTML = list.map((hs) => `
     <div data-hs="${hs.id}" class="px-3 py-2 rounded-xl border text-xs flex items-center justify-between cursor-pointer ${hs.id === selectedHsId ? 'bg-[#e6f1f5] border-[#5da2b5] font-semibold' : 'bg-[#f4f8fa] border-[#d8e6ec]'}">
       <span class="truncate">${hs.type === 'nav' ? '↗ ' : 'ⓘ '}${esc(hs.label || 'Hotspot')}</span>
@@ -311,7 +311,7 @@ function renderHotspotsList() {
 }
 
 function renderScenesSidebar() {
-  $('scene-count').textContent = String(currentProp.scenes.length);
+  setText('scene-count', String(currentProp.scenes.length));
   $('scenes-list').innerHTML = currentProp.scenes.map((s, i) => `
     <div data-sc="${i}" class="p-2 rounded-xl border cursor-pointer flex items-center gap-2.5 ${i === currentSceneIdx ? 'bg-[#e6f1f5] border-[#5da2b5]' : 'bg-white border-[#d8e6ec]'}">
       <img src="${esc(s.url)}" class="w-12 h-10 rounded-lg object-cover shrink-0 bg-[#0d2a38]" alt="" />
@@ -357,17 +357,22 @@ function renderVisitorThumbs() {
 }
 
 function setVisitorMode(enabled) {
-  visitorMode = enabled || !user;
+  const isAdmin = Boolean(user);
+  visitorMode = enabled || !isAdmin;
+
   $('sidebar-left').classList.toggle('hidden', visitorMode);
   $('sidebar-right').classList.toggle('hidden', visitorMode);
   $('editor-tools').classList.toggle('hidden', visitorMode);
   $('btn-save-studio').classList.toggle('hidden', visitorMode);
-  $('btn-toggle-visitor').classList.toggle('hidden', visitorMode);
+  $('btn-toggle-visitor').classList.toggle('hidden', visitorMode || !isAdmin);
+
   $('visitor-hud').classList.toggle('hidden', !visitorMode);
   $('visitor-thumbs').classList.toggle('hidden', !visitorMode);
-  $('visitor-title').textContent = currentProp.title;
-  $('visitor-price').textContent = money(currentProp.price);
-  $('visitor-meta').textContent = `${currentProp.area ? currentProp.area + ' m² · ' : ''}${currentProp.city}`;
+  $('btn-exit-visitor').classList.toggle('hidden', !isAdmin);
+
+  setText('visitor-title', currentProp.title);
+  setText('visitor-price', money(currentProp.price));
+  setText('visitor-meta', `${currentProp.area ? currentProp.area + ' m² · ' : ''}${currentProp.city}`);
   setTool('pan');
   syncInspector();
 }
@@ -380,18 +385,18 @@ function setTool(next) {
   });
   $('viewer-canvas-container').classList.toggle('placing', next === 'nav' || next === 'info');
   $('placement-banner').classList.toggle('hidden', next !== 'nav' && next !== 'info');
-  $('placement-text').textContent = next === 'nav' ? 'Cliquez pour placer une flèche' : 'Cliquez pour placer un point info';
+  setText('placement-text', next === 'nav' ? 'Cliquez pour placer une flèche' : 'Cliquez pour placer un point info');
 }
 
 async function openStudio(id, forceVisitor = false) {
   currentProp = properties.find((p) => p.id === id);
   if (!currentProp) return;
-  $('studio-title').textContent = currentProp.title;
+  setText('studio-title', currentProp.title);
   $('dashboard-view').classList.add('hidden');
   $('studio-view').classList.remove('hidden');
   $('studio-view').classList.add('flex');
   initViewer();
-  setVisitorMode(forceVisitor);
+  setVisitorMode(forceVisitor || !user);
   if (currentProp.scenes.length) loadScene(0);
   icons();
 }
@@ -404,17 +409,21 @@ $('btn-back-dashboard').onclick = () => {
   $('dashboard-view').classList.remove('hidden');
   loadProperties();
 };
-document.querySelectorAll('.tool-btn').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+document.querySelectorAll('.tool-btn').forEach((b) => (b.onclick = () => { if (user && !visitorMode) setTool(b.dataset.tool); }));
 $('btn-cancel-placement').onclick = () => setTool('pan');
 $('btn-toggle-visitor').onclick = () => setVisitorMode(true);
-$('btn-exit-visitor').onclick = () => setVisitorMode(false);
+$('btn-exit-visitor').onclick = () => {
+  if (!user) return toast('Connexion admin requise.');
+  setVisitorMode(false);
+};
 $('btn-zoom-in').onclick = () => { camera.fov = Math.max(35, camera.fov - 6); camera.updateProjectionMatrix(); };
 $('btn-zoom-out').onclick = () => { camera.fov = Math.min(100, camera.fov + 6); camera.updateProjectionMatrix(); };
 $('btn-reset-cam').onclick = () => { lon = 0; lat = 0; camera.fov = 65; camera.updateProjectionMatrix(); };
 $('btn-close-info').onclick = () => $('modal-info').classList.add('hidden');
 $('btn-close-insp').onclick = () => { selectedHsId = null; syncInspector(); renderHotspotsList(); };
-$('btn-move-hs').onclick = () => { if (selectedHsId) { draggingHsId = selectedHsId; toast('Glissez le pin sur la sphère.'); } };
+$('btn-move-hs').onclick = () => { if (selectedHsId && user && !visitorMode) { draggingHsId = selectedHsId; toast('Glissez le pin sur la sphère.'); } };
 $('btn-del-hs').onclick = () => {
+  if (!user || visitorMode) return;
   const sc = currentProp.scenes[currentSceneIdx];
   sc.hotspots = sc.hotspots.filter((h) => h.id !== selectedHsId);
   selectedHsId = null; syncInspector(); renderHotspotsList(); renderScenesSidebar();
@@ -422,6 +431,7 @@ $('btn-del-hs').onclick = () => {
 
 ['insp-type', 'insp-target', 'insp-label', 'insp-desc'].forEach((id) => {
   $(id).oninput = $(id).onchange = () => {
+    if (!user || visitorMode) return;
     const sc = currentProp.scenes[currentSceneIdx];
     const hs = sc?.hotspots?.find((h) => h.id === selectedHsId);
     if (!hs) return;
@@ -483,6 +493,7 @@ $('btn-new-property').onclick = () => $('modal-property').classList.remove('hidd
 $('btn-cancel-prop').onclick = () => $('modal-property').classList.add('hidden');
 $('form-property').onsubmit = async (e) => {
   e.preventDefault();
+  if (!user) return;
   const { data, error } = await sb.from('properties').insert({
     owner_id: user.id,
     title: $('prop-title').value.trim(),
@@ -505,7 +516,7 @@ function syncAuthUi() {
   $('btn-logout').classList.toggle('hidden', !user);
   $('btn-new-property').classList.toggle('hidden', !user);
   $('auth-status').classList.toggle('hidden', !user);
-  $('auth-status').textContent = user ? user.email : '';
+  setText('auth-status', user ? user.email : '');
 }
 
 const { data: sess } = await sb.auth.getSession();
