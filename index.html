@@ -56,12 +56,14 @@
     }
     .toast.show { opacity: 1; }
     #studio-view.visitor-compact {
-      max-width: 1120px;
-      max-height: 78vh;
-      margin: auto;
-      border-radius: 20px;
-      border: 1px solid #d8e6ec;
-      box-shadow: 0 24px 60px rgba(13, 42, 56, .18);
+      flex: 0 1 auto !important;
+      width: min(1160px, 94vw) !important;
+      aspect-ratio: 2 / 1 !important;
+      max-height: 82vh !important;
+      margin: auto !important;
+      border-radius: 20px !important;
+      border: 1px solid #d8e6ec !important;
+      box-shadow: 0 24px 60px rgba(13, 42, 56, .22) !important;
     }
   </style>
 </head>
