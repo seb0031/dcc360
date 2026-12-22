@@ -702,6 +702,7 @@ $('btn-back-dashboard').onclick = () => {
 document.querySelectorAll('.tool-btn').forEach((b) => (b.onclick = () => { if (canEdit()) setEditorTool(b.dataset.tool); }));
 $('btn-cancel-placement').onclick = () => { stopRepositionMode(); setEditorTool('pan'); };
 $('btn-toggle-visitor').onclick = () => setVisitorMode(true);
+$('btn-visitor-back-menu').onclick = () => $('btn-back-dashboard').click();
 $('btn-exit-visitor').onclick = () => {
   if (!user) return showToast('Connexion admin requise.');
   setVisitorMode(false);
