@@ -5,8 +5,11 @@ const SUPABASE_ANON_KEY = 'sb_publishable_6LYfD1GhWHN44w0OVgKN-g_Em0yY3Gc';
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 const $ = (id) => document.getElementById(id);
+const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v) => (v ? new Intl.NumberFormat('fr-FR').format(v) + ' €' : 'Prix sur demande');
+
+setText('year', String(new Date().getFullYear()));
 
 let user = null;
 let properties = [];
