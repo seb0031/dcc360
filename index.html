@@ -174,9 +174,14 @@
             <div id="visitor-title" class="text-sm font-bold mt-1 truncate"></div>
             <div id="visitor-meta" class="text-[11px] text-[#4a6a78]"></div>
           </div>
-          <button id="btn-exit-visitor" class="hidden pointer-events-auto px-3.5 py-2 rounded-xl bg-[#0d2a38] hover:bg-[#163d50] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5">
-            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Éditeur
-          </button>
+          <div class="pointer-events-auto flex items-center gap-2">
+            <button id="btn-visitor-back-menu" class="px-3.5 py-2 rounded-xl bg-white/95 hover:bg-white text-[#0d2a38] border border-[#d8e6ec] text-xs font-semibold shadow-lg flex items-center gap-1.5">
+              <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Menu
+            </button>
+            <button id="btn-exit-visitor" class="hidden px-3.5 py-2 rounded-xl bg-[#0d2a38] hover:bg-[#163d50] text-white text-xs font-semibold shadow-lg flex items-center gap-1.5">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Éditeur
+            </button>
+          </div>
         </div>
 
         <div id="visitor-thumbs" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[92vw] bg-white/90 backdrop-blur-md border border-[#d8e6ec] rounded-2xl p-2 shadow-2xl flex items-center gap-2 overflow-x-auto"></div>
