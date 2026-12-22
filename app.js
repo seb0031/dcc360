@@ -375,6 +375,16 @@ function setVisitorMode(enabled) {
   setText('visitor-meta', `${currentProp.area ? currentProp.area + ' m² · ' : ''}${currentProp.city}`);
   setTool('pan');
   syncInspector();
+
+  $('studio-view').classList.toggle('visitor-compact', visitorMode);
+if (renderer && camera) {
+  const host = $('viewer-canvas-container');
+  requestAnimationFrame(() => {
+    camera.aspect = host.clientWidth / host.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(host.clientWidth, host.clientHeight);
+  });
+}
 }
 
 function setTool(next) {
